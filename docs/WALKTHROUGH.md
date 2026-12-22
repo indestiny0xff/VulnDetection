@@ -137,6 +137,14 @@ pip install -r requirements.txt 2>/dev/null; pip install requests urllib3 2>/dev
 
 `{host}`/`{port}` are filled from your launched lab.
 
+**Not just Python.** The sandbox image is chosen to match the PoC: a **Python 3**
+image by default, **Python 2** for legacy PoCs, or the **gcc** toolchain
+(`gcc:13`) when the command compiles. For a C/C++ PoC, Prepare generates a
+compile‑then‑run command instead — e.g. `cc -O2 -o /tmp/poc main.c && /tmp/poc
+{host} {port}` (or a `make` build into `/tmp`, since the clone is mounted
+read‑only). Edit the command freely; the image follows whatever interpreter or
+compiler it uses.
+
 ---
 
 ## 6. Run the PoC → capture real telemetry
