@@ -8,11 +8,13 @@ data/*
 !data/.gitkeep
 
 # ── Python ──────────────────────────────────────────────────────────────────
+# Anchored to the repo root so they don't swallow desktop/build (electron
+# resources) or desktop/dist (handled by its own rule below).
 __pycache__/
 *.py[cod]
 *.egg-info/
-dist/
-build/
+/dist/
+/build/
 .venv/
 venv/
 .pytest_cache/
