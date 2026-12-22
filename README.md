@@ -386,8 +386,8 @@ Full credit to the people behind them:
   (next to *Update KEV*) re-enriches every real CVE id in the catalogue from NVD
   in one click (`POST /api/nvd/refresh_all`), rate-limit aware.
 - **Docs** — clarify that Docker runs the Suricata/Falco engines and the PoC
-  sandbox on demand, and that the sandbox is not Python-only (Python 2 and the
-  `gcc` toolchain for C/C++ PoCs).
+  sandbox on demand, and that the sandbox image matches the PoC: Python 3 by
+  default, Python 2 for legacy PoCs, or the `gcc` toolchain for C/C++ PoCs.
 
 ### 1.0.0 — first public release
 
