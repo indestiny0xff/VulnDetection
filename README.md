@@ -38,8 +38,14 @@ You can use it three ways. All three share the same engine and the same `data/` 
 |---|---|
 | **Python 3.12 or newer** | everything |
 | An LLM API key (Anthropic Claude by default) | generating content |
-| Docker with Docker Compose | the labs |
-| `suricata` and `falco` on the PATH | testing Suricata and Falco rules (optional) |
+| Docker with Docker Compose | the labs, the PoC sandbox, **and running the Suricata/Falco engines** |
+| `suricata` / `falco` on the PATH | *optional* — testing those rules runs them directly instead of in a container |
+
+> **Docker does more than the labs.** It also runs untrusted PoCs in a disposable
+> sandbox (pulling a Python, Python 2 or `gcc` toolchain image to match the PoC),
+> and it runs the **Suricata and Falco** engines on demand when those binaries are
+> not on the PATH — so you can validate and replay those rules with Docker alone,
+> no engine install required. Sigma needs neither: it is evaluated in pure Python.
 
 ## Desktop app
 
@@ -353,7 +359,7 @@ Full credit to the people behind them:
 - [tcpdump](https://www.tcpdump.org/) — captures the exploit traffic inside the lab network namespace.
 
 **Labs, PoCs & sandboxing**
-- [Docker](https://www.docker.com/) & [Docker Compose](https://docs.docker.com/compose/) — launch the loopback-bound vulnerable lab and run untrusted PoCs in a disposable sandbox.
+- [Docker](https://www.docker.com/) & [Docker Compose](https://docs.docker.com/compose/) — launch the loopback-bound vulnerable lab, run untrusted PoCs in a disposable sandbox, and run the Suricata/Falco engines on demand when they are not installed on the host.
 - [nomi-sec PoC-in-GitHub](https://github.com/nomi-sec/PoC-in-GitHub) — the index used to discover public proof-of-concept exploits.
 - [strace](https://strace.io/) — syscall capture, converted to auditd-style lines for host/kernel rule testing.
 
