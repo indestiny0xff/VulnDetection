@@ -97,6 +97,7 @@ const UI = {
       const sev = (c.nvd && c.nvd.cvss && c.nvd.cvss.severity) ? c.nvd.cvss.severity : "";
       const score = (c.nvd && c.nvd.cvss && c.nvd.cvss.score!=null) ? c.nvd.cvss.score : null;
       return `<div class="cve-card" onclick="UI.selectCve('${esc(c.cve_id)}')">
+        <button class="cve-del" title="Remove this CVE from the catalogue" onclick="event.stopPropagation();UI.deleteCve('${esc(c.cve_id)}')">×</button>
         <div class="top"><span class="cid">${esc(c.cve_id)}</span>${sev?`<span class="sev ${esc(sev.toLowerCase())}">${esc(sev)}</span>`:''}</div>
         <div class="ttl">${esc(c.title||"—")}</div>
         <div class="tagrow">${(c.tags||[]).slice(0,4).map(t=>`<span class="tag ${/needs-details|target/.test(t)?'warn':''}">${esc(t)}</span>`).join("")}</div>
@@ -125,6 +126,16 @@ const UI = {
   },
 
   goHome(){ state.selected=null; state.pack=null; state.lab=null; state.capture=null; this.renderHome(); this.closeSidebar(); },
+  async deleteCve(id){
+    if(!confirm(`Remove ${id} from the catalogue?\n\nThis deletes its packs, captures, validations and lab files too. This cannot be undone.`)) return;
+    try{
+      await api.del("/api/cves/"+encodeURIComponent(id));
+      if(state.selected===id){ this.goHome(); }
+      await this.loadCves();
+      this.filterHome();
+      toast(`${id} removed from the catalogue.`);
+    }catch(e){ toast(e.message||"Delete failed","err"); }
+  },
 
   async selectCve(id){
     state.selected = id; state.pack = null; state.tab = "summary"; state.lab = null; state.capture = null; state.pocs = null; state.pocPrep = null;

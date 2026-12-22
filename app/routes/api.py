@@ -80,6 +80,15 @@ def get_cve(cve_id: str):
     return entry
 
 
+@router.delete("/cves/{cve_id}")
+def remove_cve(cve_id: str):
+    """Remove a CVE from the catalogue and all of its stored data."""
+    if not store.delete_cve(cve_id):
+        raise HTTPException(404, "Unknown CVE")
+    audit.record("cve.delete", cve_id=cve_id)
+    return {"ok": True, "cve_id": cve_id}
+
+
 # ── NVD enrichment ────────────────────────────────────────────────────────
 
 

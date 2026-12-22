@@ -82,6 +82,22 @@ def seed_cves(seed: dict[str, dict[str, Any]]) -> None:
         save_cves(cves)
 
 
+def delete_cve(cve_id: str) -> bool:
+    """Remove a CVE from the catalogue and best-effort delete all of its data
+    (packs, captures, validations, poc clones, lab files). Returns True if the
+    catalogue entry existed. Does not touch running Docker containers."""
+    cves = load_cves()
+    existed = cve_id in cves
+    if existed:
+        del cves[cve_id]
+        save_cves(cves)
+    for sub in ("packs", "captures", "validations", "poc", "labs"):
+        d = _root() / sub / _safe_id(cve_id)
+        if d.is_dir():
+            shutil.rmtree(d, ignore_errors=True)
+    return existed
+
+
 def set_nvd(cve_id: str, nvd: dict[str, Any]) -> dict[str, Any]:
     cves = load_cves()
     entry = cves.get(cve_id) or {"cve_id": cve_id, "title": "", "description": "", "tags": [],

@@ -200,10 +200,15 @@ ul.clean li::before{content:"";position:absolute;left:.3rem;top:.95rem;width:5px
 .home-head h1{font-size:1.5rem;font-weight:800;letter-spacing:-.02em}
 .home-head .sub{color:var(--muted);font-size:.8rem}
 .cve-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:.9rem}
-.cve-card{background:var(--surf);border:1px solid var(--border);border-radius:14px;padding:1rem 1.05rem;cursor:pointer;
+.cve-card{position:relative;background:var(--surf);border:1px solid var(--border);border-radius:14px;padding:1rem 1.05rem;cursor:pointer;
   transition:.14s;display:flex;flex-direction:column;gap:.5rem;min-height:150px}
 .cve-card:hover{border-color:var(--accent-line);transform:translateY(-2px);box-shadow:var(--shadow)}
-.cve-card .top{display:flex;align-items:center;gap:.5rem}
+.cve-card .cve-del{position:absolute;top:.5rem;right:.55rem;z-index:2;width:1.5rem;height:1.5rem;line-height:1;
+  border:1px solid var(--border);border-radius:7px;background:var(--surf2);color:var(--muted);font-size:1.05rem;
+  cursor:pointer;opacity:0;transition:.12s;display:flex;align-items:center;justify-content:center;padding:0}
+.cve-card:hover .cve-del{opacity:1}
+.cve-card .cve-del:hover{color:#ef4444;border-color:#ef4444;background:var(--surf3)}
+.cve-card .top{display:flex;align-items:center;gap:.5rem;padding-right:1.5rem}
 .cve-card .cid{font-family:var(--mono);font-size:.82rem;font-weight:800}
 .cve-card .ttl{font-size:.82rem;color:var(--dim);line-height:1.4;flex:1;
   display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
