@@ -378,6 +378,7 @@ function registerBridge() {
     return true;
   });
   handle("kev:update", () => httpJson("POST", "/api/kev/update", {}));
+  handle("nvd:refresh-all", () => httpJson("POST", "/api/nvd/refresh_all", {}));
   // Config is read/written on disk so it can be tuned before the server starts;
   // when the server is up the change is also pushed so it applies live.
   handle("config:get", async () => ((await serverUp()) ? httpJson("GET", "/api/config").catch(readAppConfig) : readAppConfig()));

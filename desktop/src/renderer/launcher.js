@@ -35,6 +35,7 @@ async function refresh() {
   $("btn-open").disabled = !serverUp;
   $("btn-stop").disabled = !serverUp;
   $("btn-kev").disabled = !serverUp;
+  $("btn-nvd").disabled = !serverUp;
   $("btn-save-llm").disabled = !serverUp;
   if (serverUp) loadLlmForm(d);
   if (d.app_name) $("title").textContent = d.app_name + " — control center";
@@ -87,6 +88,7 @@ window.addEventListener("DOMContentLoaded", async () => {
   $("btn-stop").onclick = () => run("btn-stop", async () => { await window.dc.request("server:stop"); toast("Server stopped."); }, "Stopping…");
   $("btn-open").onclick = () => run("btn-open", async () => { await window.dc.request("server:open"); toast("Opening app…"); }, "Opening…");
   $("btn-kev").onclick = () => run("btn-kev", async () => { const r = await window.dc.request("kev:update"); toast(`KEV updated: v${r.catalogVersion} (${r.count}).`); }, "Updating…");
+  $("btn-nvd").onclick = () => run("btn-nvd", async () => { const r = await window.dc.request("nvd:refresh-all"); toast(r.total ? `NVD refreshed: ${r.refreshed}/${r.total}${r.failed ? ` (${r.failed} failed)` : ""}.` : "No CVEs with a real id to refresh."); }, "Refreshing NVD…");
   $("btn-save-llm").onclick = () => run("btn-save-llm", async () => {
     const body = { provider: $("llm-provider").value, api_key: $("llm-key").value, model: $("llm-model").value.trim() };
     if (!body.api_key) delete body.api_key;

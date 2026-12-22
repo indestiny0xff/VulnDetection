@@ -374,6 +374,21 @@ Full credit to the people behind them:
 
 ## Changelog
 
+### 1.0.1
+
+- **Empty catalogue by default** — a fresh install starts with no CVEs; add your
+  own from the UI or CLI. (Previously it seeded four reference CVEs and two
+  placeholders.)
+- **Delete a CVE** — a per-card delete button (and `DELETE /api/cves/{id}`)
+  removes a CVE and all of its data; with the empty seed, deleted CVEs stay
+  deleted across restarts.
+- **Refresh NVD for all CVEs** — a dashboard button in the desktop launcher
+  (next to *Update KEV*) re-enriches every real CVE id in the catalogue from NVD
+  in one click (`POST /api/nvd/refresh_all`), rate-limit aware.
+- **Docs** — clarify that Docker runs the Suricata/Falco engines and the PoC
+  sandbox on demand, and that the sandbox is not Python-only (Python 2 and the
+  `gcc` toolchain for C/C++ PoCs).
+
 ### 1.0.0 — first public release
 
 First complete, end-to-end release: generate a detection pack for a CVE, then

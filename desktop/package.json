@@ -1,7 +1,7 @@
 {
   "name": "vuln-detection-desktop",
   "productName": "VulnDetection",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Desktop app for VulnDetection: runs the local server and opens the UI.",
   "homepage": "https://github.com/indestiny0xff/VulnDetection",
   "license": "MIT",

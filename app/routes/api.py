@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 
 from fastapi import APIRouter, HTTPException
@@ -120,6 +121,35 @@ async def enrich_cve(cve_id: str):
     entry = store.set_nvd(cve_id, rec)
     audit.record("nvd.enrich", cve_id=cve_id, cvss=(rec.get("cvss") or {}).get("score"))
     return entry
+
+
+@router.post("/nvd/refresh_all")
+async def refresh_all_nvd():
+    """Re-fetch NVD enrichment for every real CVE id in the catalogue.
+
+    Placeholders and non-CVE ids are skipped. Calls are spaced out to respect
+    the NVD rate limit (higher with DETECT_NVD_API_KEY set)."""
+    cves = store.load_cves()
+    ids = [cid for cid in cves if nvd.looks_like_cve(cid)]
+    delay = 0.6 if settings.nvd_api_key else 6.5  # NVD: 50/30s with a key, 5/30s without
+    refreshed, failed, errors = 0, 0, []
+    for i, cid in enumerate(ids):
+        try:
+            rec = await nvd.fetch_cve(cid)
+            if rec:
+                store.set_nvd(cid, rec)
+                refreshed += 1
+            else:
+                failed += 1
+                errors.append(f"{cid}: no NVD record")
+        except Exception as exc:
+            failed += 1
+            errors.append(f"{cid}: {exc}")
+        if i + 1 < len(ids):
+            await asyncio.sleep(delay)
+    audit.record("nvd.refresh_all", refreshed=refreshed, failed=failed, total=len(ids))
+    return {"refreshed": refreshed, "failed": failed,
+            "skipped": len(cves) - len(ids), "total": len(ids), "errors": errors[:10]}
 
 
 # ── AI assistant (manual chat) ──────────────────────────────────────────────
