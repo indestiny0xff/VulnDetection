@@ -41,11 +41,19 @@ You can use it three ways. All three share the same engine and the same `data/` 
 | Docker with Docker Compose | the labs, the PoC sandbox, **and running the Suricata/Falco engines** |
 | `suricata` / `falco` on the PATH | *optional* — testing those rules runs them directly instead of in a container |
 
-> **Docker does more than the labs.** It also runs untrusted PoCs in a disposable
-> sandbox (pulling a Python, Python 2 or `gcc` toolchain image to match the PoC),
-> and it runs the **Suricata and Falco** engines on demand when those binaries are
-> not on the PATH — so you can validate and replay those rules with Docker alone,
-> no engine install required. Sigma needs neither: it is evaluated in pure Python.
+> **How each rule is tested.** All three generated rules are proven against the
+> real captured telemetry, each by its own engine:
+> - **Sigma** — evaluated by **pySigma, pure Python, in-process**. Always
+>   available: no Docker, no engine install, works offline.
+> - **Suricata** — loaded into the real `suricata` engine and replayed on the
+>   attack pcap.
+> - **Falco** — validated/loaded by the real `falco` engine.
+>
+> For Suricata and Falco the app uses the host binary if it is on the PATH, else
+> it runs the official engine **image on demand in Docker** — so you can validate
+> and replay those rules with Docker alone, no engine install required. Docker
+> also runs untrusted PoCs in a disposable sandbox (pulling a Python 3, Python 2
+> or `gcc` toolchain image to match the PoC).
 
 ## Desktop app
 
