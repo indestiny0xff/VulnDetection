@@ -236,6 +236,30 @@ async def lab_status(body: LabActionIn):
     return await lab.status(body.cve_id, body.lab_id)
 
 
+async def _resolve_logpaths(cve_id: str):
+    """Figure out which in-container log files to also diff for this CVE's
+    product. Never raises — returns ([], 'none') on any problem."""
+    try:
+        cve_entry = store.load_cves().get(cve_id, {}) or {}
+        return await logmap.ensure_log_paths(cve_entry)
+    except Exception:
+        log.warning("log-path resolution failed for %s", cve_id, exc_info=True)
+        return [], "none"
+
+
+def _merge_file_diffs(added_stdout, before_files, after_files, paths):
+    """Merge the stdout diff with per-file diffs. Returns (merged_lines, sources)
+    where sources maps each log source to how many new lines it produced."""
+    sources = {"container stdout/stderr": len(added_stdout)}
+    merged = list(added_stdout)
+    for p in paths:
+        fa = lab.diff_logs(before_files.get(p, []), after_files.get(p, []))
+        if fa:
+            sources[p] = len(fa)
+            merged += fa
+    return merged, sources
+
+
 @router.post("/lab/logdiff")
 async def lab_logdiff(body: LogDiffIn):
     """Concrete evidence: snapshot the lab's logs, run the non-intrusive check
@@ -243,17 +267,20 @@ async def lab_logdiff(body: LogDiffIn):
     script = store.check_script_path(body.cve_id, body.run_id)
     if not script.exists():
         raise HTTPException(400, "That pack has no discovery check to run.")
+    logpaths, psource = await _resolve_logpaths(body.cve_id)
     try:
         before = await lab.capture_logs(body.cve_id, body.lab_id)
     except LLMError as exc:
         raise HTTPException(404, str(exc))
+    before_files = await lab.capture_files(body.cve_id, body.lab_id, logpaths)
     # Perform the action (the non-intrusive discovery probe) against the lab.
     try:
         check = await run_check(str(script), body.host, body.port)
     except TargetRefused as exc:
         raise HTTPException(400, str(exc))
     after = await lab.capture_logs(body.cve_id, body.lab_id)
-    added = lab.diff_logs(before, after)
+    after_files = await lab.capture_files(body.cve_id, body.lab_id, logpaths)
+    added, sources = _merge_file_diffs(lab.diff_logs(before, after), before_files, after_files, logpaths)
     record = store.save_capture(body.cve_id, body.run_id, {
         "lab_id": body.lab_id,
         "action": f"non-intrusive discovery check against {body.host}:{body.port}",
@@ -261,6 +288,9 @@ async def lab_logdiff(body: LogDiffIn):
         "before_lines": len(before),
         "after_lines": len(after),
         "added_lines": added,
+        "log_sources": sources,
+        "log_paths": logpaths,
+        "log_paths_source": psource,
     })
     audit.record("lab.logdiff", cve_id=body.cve_id, lab_id=body.lab_id,
                  added=len(added), vulnerable=(check.get("verdict") or {}).get("vulnerable"))
@@ -315,11 +345,13 @@ async def poc_run(body: PocRunIn):
     if not settings.poc_enabled:
         raise HTTPException(400, "PoC runner is disabled.")
     # Capture lab logs before/after so the diff shows the real exploit telemetry.
+    logpaths, psource = await _resolve_logpaths(body.cve_id)
     before: list[str] = []
     try:
         before = await lab.capture_logs(body.cve_id, body.lab_id)
     except LLMError as exc:
         raise HTTPException(404, str(exc))
+    before_files = await lab.capture_files(body.cve_id, body.lab_id, logpaths)
     audit.record("poc.run.start", cve_id=body.cve_id, lab_id=body.lab_id, poc_id=body.poc_id)
     try:
         result = await poc.run(body.cve_id, body.lab_id, body.poc_id, body.command,
@@ -332,7 +364,8 @@ async def poc_run(body: PocRunIn):
         log.exception("poc run failed")
         raise HTTPException(500, f"PoC run failed: {exc}")
     after = await lab.capture_logs(body.cve_id, body.lab_id)
-    added = lab.diff_logs(before, after)
+    after_files = await lab.capture_files(body.cve_id, body.lab_id, logpaths)
+    added, sources = _merge_file_diffs(lab.diff_logs(before, after), before_files, after_files, logpaths)
     # For host/kernel PoCs the real telemetry is the syscall trace (auditd-style),
     # not a service log line — put it first so the Sigma (auditd) rule is testable.
     if result.get("trace_lines"):
@@ -345,6 +378,9 @@ async def poc_run(body: PocRunIn):
         "before_lines": len(before),
         "after_lines": len(after),
         "added_lines": added,
+        "log_sources": sources,
+        "log_paths": logpaths,
+        "log_paths_source": psource,
     })
     audit.record("poc.run.ok", cve_id=body.cve_id, lab_id=body.lab_id,
                  exit=result.get("exit_code"), added=len(added))

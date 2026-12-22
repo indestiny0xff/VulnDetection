@@ -481,9 +481,14 @@ const UI = {
     const poc=cap.poc; const v=cap.check_verdict||{};
     const vcls=v.vulnerable===true?"vuln":v.vulnerable===false?"safe":"unknown";
     const lines=(cap.added_lines||[]);
+    const srcs=cap.log_sources||{}; const srcKeys=Object.keys(srcs).filter(k=>srcs[k]>0);
+    const paths=cap.log_paths||[];
+    const srcLine=srcKeys.length?`<div class="muted" style="font-size:.7rem;margin:.1rem 0">New lines by source: ${srcKeys.map(k=>`${esc(k)} <b>${srcs[k]}</b>`).join(' · ')}</div>`:'';
+    const pathLine=paths.length?`<div class="muted" style="font-size:.68rem;margin:.1rem 0">Also read inside the container: ${paths.map(p=>`<code>${esc(p)}</code>`).join(', ')}${cap.log_paths_source==='ai-guess'?` · <span style="color:var(--accent)">AI-guessed</span>, saved to the <a href="/static/logs.html" target="_blank" rel="noopener">Log-file reference</a>`:cap.log_paths_source==='reference'?' · from the Log-file reference':''}</div>`:'';
     return `<div style="margin-top:.9rem;border-top:1px solid var(--border);padding-top:.8rem">
       <div class="k" style="font-size:.7rem;text-transform:uppercase;color:var(--muted);font-weight:700">Concrete log diff</div>
       <div class="muted" style="font-size:.72rem;margin:.2rem 0">Action: ${esc(cap.action||'')} · ${cap.before_lines}→${cap.after_lines} lines · <b>${lines.length} new</b></div>
+      ${srcLine}${pathLine}
       ${poc?`<div class="verdict ${poc.exit_code===0?'vuln':'unknown'}" style="margin:.5rem 0"><span class="ic">${poc.exit_code===0?'▶':'!'}</span>PoC ran against ${esc(poc.target||'lab')} — exit ${poc.exit_code}${poc.timed_out?' (timed out)':''}</div>
         ${(poc.stdout||poc.stderr)?`<details style="margin:.3rem 0"><summary class="muted" style="cursor:pointer;font-size:.72rem">PoC output</summary><pre class="code">${esc(poc.stdout||'')}${poc.stderr?'\n[stderr]\n'+esc(poc.stderr):''}</pre></details>`:''}`
       :`<div class="verdict ${vcls}" style="margin:.5rem 0"><span class="ic">${v.vulnerable===true?'!':v.vulnerable===false?'✓':'?'}</span>Check verdict: ${v.vulnerable===true?'vulnerable':v.vulnerable===false?'not vulnerable':'inconclusive'}${v.evidence?` — ${esc(v.evidence)}`:''}</div>`}

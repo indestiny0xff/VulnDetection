@@ -443,6 +443,100 @@ def all_entries() -> list[dict[str, Any]]:
     return out
 
 
+# ── Resolving in-container log-file paths for a lab capture ──────────────────
+#
+# When a PoC runs against a lab, the diff reads the container's stdout. Many apps
+# log to a *file* instead (Apache access_log, Tomcat catalina.out, …). These
+# helpers resolve which files to also read from inside the container, using the
+# per-product reference above — and, when a product isn't covered, ask the LLM to
+# guess and cache the guess so it shows up on the Log-file reference page.
+
+# Absolute filesystem paths, restricted to a shell-safe charset (no quotes,
+# spaces or metacharacters) so they can be read via `docker exec … tail`.
+_PATH_RE = re.compile(r"/[A-Za-z0-9._\-/]+")
+
+
+def _extract_paths(entry: dict[str, Any]) -> list[str]:
+    """Pull concrete log-file paths out of a reference entry's `logs` field."""
+    out: list[str] = []
+    for l in (entry.get("logs") or []):
+        for m in _PATH_RE.findall(str(l.get("path", ""))):
+            m = m.rstrip("/,.")
+            leaf = m.rsplit("/", 1)[-1]
+            # Looks like a file (has an extension) or lives under a log dir.
+            if (("." in leaf) or ("/log" in m)) and len(m) > 4 and m not in out:
+                out.append(m)
+    return out[:6]
+
+
+def _cve_product(cve_entry: dict[str, Any]) -> tuple[str, str]:
+    """Best (vendor, product) for a catalogue CVE, from its NVD affected list."""
+    aff = ((cve_entry.get("nvd") or {}).get("affected")) or []
+    if aff:
+        return str(aff[0].get("vendor", "")), str(aff[0].get("product", ""))
+    return "", ""
+
+
+def resolve_log_paths(cve_entry: dict[str, Any]) -> list[str]:
+    """Known in-container log-file paths for a CVE's product, from the reference
+    (curated or previously generated). Empty if the product isn't covered yet."""
+    cve_id = str(cve_entry.get("cve_id", "")).upper()
+    ents = by_cve(cve_id) if cve_id else []
+    if not ents:
+        vendor, product = _cve_product(cve_entry)
+        if product:
+            e = _curated_index().get(product_key(vendor, product)) or _load_gen().get(product_key(vendor, product))
+            if e:
+                ents = [e]
+    paths: list[str] = []
+    for e in ents:
+        for p in _extract_paths(e):
+            if p not in paths:
+                paths.append(p)
+    return paths
+
+
+def _has_entry(cve_entry: dict[str, Any]) -> bool:
+    """Whether the Log-file reference already covers this CVE's product (even if
+    that entry lists no file paths, e.g. a stdout-only app) — so we don't keep
+    asking the LLM to guess the same product on every capture."""
+    cve_id = str(cve_entry.get("cve_id", "")).upper()
+    if cve_id and by_cve(cve_id):
+        return True
+    vendor, product = _cve_product(cve_entry)
+    if product:
+        key = product_key(vendor, product)
+        return key in _curated_index() or key in _load_gen()
+    return False
+
+
+async def ensure_log_paths(cve_entry: dict[str, Any]) -> tuple[list[str], str]:
+    """Resolve log-file paths for a CVE, asking the LLM to guess (and caching the
+    guess into the Log-file reference, so it is visible on the logs page) when the
+    product isn't covered. Returns (paths, source) where source is
+    'reference' | 'ai-guess' | 'none'."""
+    paths = resolve_log_paths(cve_entry)
+    if paths:
+        return paths, "reference"
+    if _has_entry(cve_entry):
+        return [], "reference"  # covered, but logs to stdout only — no file to read
+    vendor, product = _cve_product(cve_entry)
+    if not product:
+        product = _norm(cve_entry.get("title") or "")[:60]
+    if not product:
+        return [], "none"
+    try:
+        from .llm import config as llm_config
+        if not llm_config.resolve():
+            return [], "none"
+        ctx = str(cve_entry.get("description") or "")[:600]
+        entry = await generate_entry(vendor, product, str(cve_entry.get("cve_id", "")), ctx)
+        return _extract_paths(entry), "ai-guess"
+    except Exception:
+        _log.warning("log-path guess failed for %s", cve_entry.get("cve_id"), exc_info=True)
+        return [], "none"
+
+
 def kev_products(kev_data: dict[str, Any]) -> list[dict[str, Any]]:
     """Distinct (vendor, product) across the KEV catalogue, with coverage flag."""
     curated = _curated_index()

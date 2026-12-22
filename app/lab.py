@@ -221,6 +221,41 @@ async def capture_logs(cve_id: str, lab_id: str, tail: int = 4000) -> list[str]:
     return out.splitlines()
 
 
+async def _containers(cve_id: str, lab_id: str) -> list[str]:
+    """Container ids of a running lab (via its compose project)."""
+    d = _lab_dir(cve_id, lab_id)
+    if not (d / "docker-compose.yml").exists():
+        return []
+    proj = _project(cve_id, lab_id)
+    code, out, _ = await _run(["docker", "compose", "-p", proj, "ps", "-q"], str(d), 15)
+    return [c for c in out.split() if c] if code == 0 else []
+
+
+async def capture_files(cve_id: str, lab_id: str, paths: list[str], tail: int = 2000) -> dict[str, list[str]]:
+    """Read the given log-file paths from *inside* the lab's containers (for apps
+    that log to a file rather than stdout). Returns {path: lines}; files that are
+    absent are silently skipped. Paths are restricted to a safe charset by the
+    caller (logmap._extract_paths), so they interpolate into the shell safely."""
+    out: dict[str, list[str]] = {}
+    if not paths:
+        return out
+    cids = await _containers(cve_id, lab_id)
+    if not cids:
+        return out
+    d = _lab_dir(cve_id, lab_id)
+    for p in paths:
+        collected: list[str] = []
+        for cid in cids:
+            _, o, _ = await _run(
+                ["docker", "exec", cid, "sh", "-c", f"tail -n {int(tail)} '{p}' 2>/dev/null || true"],
+                str(d), 15)
+            if o.strip():
+                collected.extend(o.splitlines())
+        if collected:
+            out[p] = collected
+    return out
+
+
 def diff_logs(before: list[str], after: list[str]) -> list[str]:
     """Lines added in `after`, assuming append-only logs (common-prefix diff)."""
     n = min(len(before), len(after))
