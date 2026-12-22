@@ -382,6 +382,20 @@ Full credit to the people behind them:
 
 ## Changelog
 
+### 1.0.2
+
+- **In-container log-file capture** — the before/after log diff no longer reads
+  only container stdout. It now also reads the log-file paths for the CVE's
+  product from the Log-file reference and diffs them **inside the lab container**
+  (`docker exec`), so apps that log to a file (Apache `access_log`, Tomcat
+  `catalina.out`, …) are captured. When a product isn't covered, the LLM guesses
+  the paths and the guess is cached into the Log-file reference, so it shows up
+  on the Logs page. The diff view lists which source produced each new line and
+  flags AI-guessed paths.
+- **Docs** — clarify how each rule is tested (Sigma by pySigma in pure Python;
+  Suricata/Falco by their real engines, host binary or Docker image on demand)
+  and that the PoC sandbox is not Python-only.
+
 ### 1.0.1
 
 - **Empty catalogue by default** — a fresh install starts with no CVEs; add your
