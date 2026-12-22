@@ -78,7 +78,36 @@ def get_cve(cve_id: str):
     entry = dict(entry)
     entry["packs"] = store.list_packs(cve_id)
     entry["labs"] = store.list_labs(cve_id)
+    entry["captures"] = [_capture_summary(c) for c in store.list_captures(cve_id)]
     return entry
+
+
+def _capture_summary(cap: dict) -> dict:
+    """A light capture record for lists (drops the bulky log lines)."""
+    poc = cap.get("poc") or {}
+    return {
+        "capture_id": cap.get("capture_id"),
+        "run_id": cap.get("run_id", ""),
+        "created_at": cap.get("created_at", ""),
+        "action": cap.get("action", ""),
+        "added_count": len(cap.get("added_lines") or []),
+        "log_sources": cap.get("log_sources") or {},
+        "log_paths": cap.get("log_paths") or [],
+        "log_paths_source": cap.get("log_paths_source", ""),
+        "check_verdict": cap.get("check_verdict"),
+        "is_poc": bool(cap.get("poc")),
+        "poc_exit": poc.get("exit_code"),
+        "has_pcap": bool(cap.get("pcap") or poc.get("pcap_captured")),
+    }
+
+
+@router.get("/cves/{cve_id}/captures/{capture_id}")
+def get_capture_full(cve_id: str, capture_id: str):
+    """One full capture record (with its log lines) — for viewing its diff."""
+    cap = store.get_capture(cve_id, capture_id)
+    if not cap:
+        raise HTTPException(404, "Unknown capture")
+    return cap
 
 
 @router.delete("/cves/{cve_id}")

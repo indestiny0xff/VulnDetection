@@ -174,7 +174,42 @@ const UI = {
           <div style="font-family:var(--mono);font-size:.74rem">${esc(p.run_id)} <span class="muted">· ${esc(p.vuln_class||'')}</span></div>
           <div class="btn-row"><button class="btn sm" onclick="UI.openPack('${esc(cve.cve_id)}','${esc(p.run_id)}')">Open</button>
           <button class="btn sm ghost danger" title="Delete this pack" onclick="UI.deletePack('${esc(cve.cve_id)}','${esc(p.run_id)}')">Delete</button></div></div>`).join("")}</div>`:''}
+      ${this.capturesCard(cve)}
       <div id="pack-area"></div>`;
+  },
+
+  // ── Captured telemetry / log diffs ──────────────────────────────────────
+  capturesCard(cve){
+    const caps = cve.captures||[];
+    if(!caps.length) return '';
+    const badge=(c)=>{
+      const parts=[`<b>${c.added_count}</b> new lines`];
+      const files=(c.log_paths||[]).length;
+      if(files) parts.push(`${files} log file${files>1?'s':''}${c.log_paths_source==='ai-guess'?' (AI-guessed)':''}`);
+      if(c.has_pcap) parts.push('pcap');
+      if(c.is_poc) parts.push(`PoC exit ${c.poc_exit}`);
+      else if(c.check_verdict) parts.push(c.check_verdict.vulnerable===true?'vulnerable':c.check_verdict.vulnerable===false?'not vulnerable':'inconclusive');
+      return parts.join(' · ');
+    };
+    return `<div class="card"><h3>Captured telemetry <span class="muted" style="font-weight:600;font-size:.72rem">(log diffs)</span></h3>
+      <div class="sub">${caps.length} capture${caps.length>1?'s':''} from PoC runs and discovery checks against the lab. Open one to see the real log diff.</div>
+      ${caps.map(c=>`<div class="btn-row" style="justify-content:space-between;align-items:flex-start;border-bottom:1px solid var(--border);padding:.5rem 0">
+        <div style="min-width:0">
+          <div style="font-size:.76rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(c.action||'capture')}</div>
+          <div class="muted" style="font-size:.68rem;margin-top:.15rem">${esc((c.created_at||'').slice(0,19).replace('T',' '))} · ${badge(c)}</div>
+        </div>
+        <button class="btn sm" onclick="UI.openCapture('${esc(c.capture_id)}')">View diff</button></div>`).join("")}
+      <div id="capture-view" style="margin-top:.2rem"></div></div>`;
+  },
+
+  async openCapture(id){
+    const view=document.getElementById("capture-view");
+    if(view) view.innerHTML='<div class="muted" style="font-size:.74rem;padding:.6rem 0"><span class="spinner w"></span>Loading diff…</div>';
+    try{
+      const cap=await api.get(`/api/cves/${encodeURIComponent(state.selected)}/captures/${encodeURIComponent(id)}`);
+      state.capture=cap;
+      if(view){ view.innerHTML=this.logDiffBody(cap); view.scrollIntoView({behavior:"smooth",block:"nearest"}); }
+    }catch(e){ toast(e.message,"err"); if(view) view.innerHTML=''; }
   },
 
   // ── NVD card ────────────────────────────────────────────────────────────
@@ -505,7 +540,7 @@ const UI = {
     const btn=document.getElementById("interp-btn");
     if(btn){btn.disabled=true;btn.innerHTML='<span class="spinner w"></span>Interpreting…';}
     try {
-      const r=await api.post("/api/lab/interpret",{cve_id:state.selected,run_id:state.pack.run_id,capture_id:state.capture.capture_id});
+      const r=await api.post("/api/lab/interpret",{cve_id:state.selected,run_id:(state.pack&&state.pack.run_id)||"",capture_id:state.capture.capture_id});
       const out=document.getElementById("interp-out");
       if(out) out.innerHTML=`<div class="note" style="margin-top:.7rem;white-space:pre-wrap">${this.mdlite(r.interpretation)}</div>`;
     } catch(e){ toast(e.message,"err"); }
