@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+  <title>VulnDetection — Docs</title>
+  <meta name="theme-color" content="#000000"/>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
+  <link rel="stylesheet" href="/static/app.css"/>
+  <script>(function(){try{if(localStorage.getItem("dc-mode")==="light")document.documentElement.setAttribute("data-theme","light");}catch(e){}})();</script>
+  <style>
+    .doc-wrap{max-width:860px;margin:0 auto;padding:1.6rem 1.2rem 5rem}
+    .doc-wrap h1{font-size:1.7rem;font-weight:800;letter-spacing:-.02em;margin-bottom:.3rem}
+    .doc-wrap h2{font-size:1.15rem;font-weight:800;margin:2rem 0 .6rem;padding-top:1rem;border-top:1px solid var(--border)}
+    .doc-wrap h3{font-size:.95rem;font-weight:800;margin:1.1rem 0 .4rem;color:var(--accent)}
+    .doc-wrap p{color:var(--dim);margin:.5rem 0}
+    .doc-wrap li{color:var(--dim);margin:.3rem 0 .3rem 1.1rem}
+    .doc-wrap code{font-family:var(--mono);background:var(--surf3);padding:.08rem .35rem;border-radius:5px;font-size:.85em;color:var(--text)}
+    .lead{font-size:1rem;color:var(--muted)!important}
+    .step{display:flex;gap:.8rem;margin:.9rem 0}
+    .step .n{flex:0 0 1.9rem;height:1.9rem;border-radius:50%;background:var(--accent-soft);border:1px solid var(--accent-line);color:var(--accent);display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.85rem}
+    .step .b{flex:1}.step .b b{color:var(--text)}
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand" onclick="location.href='/'" style="cursor:pointer"><img src="/favicon.svg" alt=""/><span><b>Vuln</b><b class="b2">Detection</b></span></div>
+    <div class="tagline">Documentation</div><div class="spacer"></div>
+    <a class="icon-btn" href="/static/walkthrough.html">Walkthrough</a>
+    <a class="icon-btn" href="/static/api.html">API</a>
+    <a class="icon-btn accent" href="/">Home</a>
+  </div>
+
+  <div class="doc-wrap">
+    <h1>VulnDetection Docs</h1>
+    <a href="/static/walkthrough.html" style="display:block;text-decoration:none;margin:.8rem 0 1.2rem">
+      <div class="note" style="display:flex;align-items:center;gap:.8rem;cursor:pointer">
+        <span style="font-size:1.4rem">📖</span>
+        <span><b style="color:var(--text)">New here? Read the illustrated walkthrough &rarr;</b><br/>
+        One real CVE (React2Shell) through every feature, with screenshots and the real engine results.</span>
+      </div>
+    </a>
+    <p class="lead">VulnDetection does not stop at turning a CVE into detection content and trusting the model. It <b>tests what the LLM generated against a real vulnerable instance you run</b>: it launches the affected app in a loopback Docker lab, runs a real PoC against it, captures the actual logs, and then checks whether the generated Sigma/Suricata rule would truly fire and whether the discovery script actually detects the target. The LLM output is a hypothesis to be proven with evidence — not an answer to be trusted.</p>
+
+    <div class="note">The point of the pipeline: <b>prove, don't trust.</b> Generation (Sigma, Suricata, hunting queries, event-log guidance, discovery check, mitigations) is only the first half. The second half runs the exploit against the lab and measures the generated artifacts against the <b>real telemetry</b> the attack produced.</div>
+
+    <div class="note warn">Safety: the <b>discovery check is fingerprint-only</b> (version/banner, no exploit). Labs are intentionally-vulnerable containers bound to <b>loopback</b>, launched only on your action. A real PoC runs in a <b>disposable Docker sandbox</b> that shares only the lab container's network, never the host, and only against the lab you launched. This is a tool for <b>authorized</b> detection engineering on your own lab.</div>
+
+    <h2>The workflow — generate, then test it</h2>
+    <div class="step"><div class="n">1</div><div class="b"><b>Configure the LLM.</b> Open <b>Settings</b> (gear icon), pick a provider (Anthropic Claude by default), paste your API key and save. The key is encrypted at rest and never returned by the API.</div></div>
+    <div class="step"><div class="n">2</div><div class="b"><b>Pick or add a CVE.</b> Choose one from the catalogue or the <b>CISA KEV</b> page, or add a CVE id — the title, description, CVSS and affected versions fill in automatically from NVD.</div></div>
+    <div class="step"><div class="n">3</div><div class="b"><b>Generate the detection pack.</b> The model returns Sigma, Suricata, hunting queries (KQL/SPL/Elastic), event-log guidance, mitigations and a non-intrusive discovery check (saved under <code>data/packs/</code>). <b>Treat this as a hypothesis</b> — the next steps test it.</div></div>
+    <div class="step"><div class="n">4</div><div class="b"><b>Build &amp; launch the real vulnerable app.</b> In <b>Lab instance</b>, build a version-pinned <code>docker-compose.yml</code> (defaults to the latest known vulnerable version), review it, then <b>Launch</b> — ports forced to loopback. This is the live target you test against.</div></div>
+    <div class="step"><div class="n">5</div><div class="b"><b>Run a real PoC against the lab.</b> Pick a PoC from <b>nomi-sec</b> or paste a git URL; it runs in a sandbox against the lab and produces <b>genuine exploitation telemetry</b>. (The usage is auto-probed so you know what command to give; you can run several commands.)</div></div>
+    <div class="step"><div class="n">6</div><div class="b"><b>Capture the log diff.</b> VulnDetection snapshots the lab's logs before and after, so you get the <b>exact new log lines</b> the exploit (or the discovery probe) produced — concrete evidence, not a guess.</div></div>
+    <div class="step"><div class="n">7</div><div class="b"><b>Test the generated artifacts against reality.</b> Does the generated <b>Sigma / Suricata rule actually match</b> those real log lines? Does the <b>discovery check detect</b> the running vulnerable server (host:port is filled in for you)? The AI interpretation is grounded in the captured lines and <b>flags gaps</b> — e.g. a rule that would not fire on the real event.</div></div>
+    <div class="step"><div class="n">8</div><div class="b"><b>Refine.</b> Feed what the test showed back with <b>Regenerate with feedback</b> (or a single element), or open the <b>AI assistant</b>, and re-test until the rule and the check prove themselves against the lab.</div></div>
+
+    <h2>NVD enrichment</h2>
+    <p>VulnDetection pulls from the <b>NVD API 2.0</b>. For any real CVE id it shows the CVSS score, CWE, references and the affected version ranges per product, including the <b>latest known vulnerable version</b> (the highest version the data marks affected for the primary product).</p>
+    <h3>Yearly snapshots</h3>
+    <p>To cache NVD data offline, run the updater from the project root:</p>
+    <ul>
+      <li><code>python3 scripts/update_nvd.py --cve CVE-2021-44228</code> — one CVE</li>
+      <li><code>python3 scripts/update_nvd.py --year 2024 --keyword-search log4j</code> — a scoped year</li>
+      <li><code>python3 scripts/update_nvd.py --year 2021</code> — a whole year (set <code>DETECT_NVD_API_KEY</code> first)</li>
+    </ul>
+    <p>Files are written to <code>data/nvd/nvdcve-&lt;year&gt;.json.gz</code>.</p>
+
+    <h2>Testing the rules &amp; the discovery check</h2>
+    <p>This is the core idea — the generated content is only accepted once it is <b>measured against the real vulnerable app</b>:</p>
+    <ul>
+      <li><b>Discovery check:</b> a self-contained Python 3 script (<code>python3 check.py &lt;host&gt; &lt;port&gt;</code>) that prints one JSON line <code>{"vulnerable": …, "confidence": …, "evidence": …, "safe": true}</code>, using only benign signals (banners, version strings, headers). <b>It is run against the launched lab</b> (host:port pre-filled) to confirm it actually detects the vulnerable server — and, re-run after patching/a safe build, that it does not false-positive.</li>
+      <li><b>Sigma / Suricata rules:</b> after a PoC runs against the lab, the captured <b>real log lines</b> are checked against each rule — does it fire, on which field/pattern, or does it miss? The AI interpretation quotes the actual lines as evidence and names any gap, so you fix the rule instead of shipping an untested one.</li>
+    </ul>
+    <p>Read any script or PoC in its tab before running it; everything executes on an authorized lab you control.</p>
+
+    <h2>Docker labs</h2>
+    <p>Labs default to the latest known vulnerable version unless you specify one. They bind to <code>127.0.0.1</code> only and can be torn down from the UI. They require Docker + Docker Compose on the host. Review the generated compose before launching.</p>
+
+    <h2>Running &amp; configuration</h2>
+    <p>Start the server with <code>./run.sh</code> (default <code>http://127.0.0.1:8700</code>). Set <code>DETECT_HOST=0.0.0.0</code> to reach it over your LAN/Tailscale. All settings use the <code>DETECT_</code> env prefix — see <code>.env.example</code>. Pin <code>DETECT_SECRET</code> so saved keys survive restarts.</p>
+    <div class="note">The desktop app (<code>desktop/</code>) wraps the same server for Windows, macOS and Linux.</div>
+  </div>
+</body>
+</html>

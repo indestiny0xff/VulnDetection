@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+  <title>VulnDetection — Log-file reference</title>
+  <meta name="theme-color" content="#000000"/>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
+  <link rel="stylesheet" href="/static/app.css"/>
+  <script>(function(){try{if(localStorage.getItem("dc-mode")==="light")document.documentElement.setAttribute("data-theme","light");var a=localStorage.getItem("dc-accent")||"black";document.documentElement.setAttribute("data-accent",a);}catch(e){}})();</script>
+  <style>
+    .lw{max-width:1040px;margin:0 auto;padding:1.4rem 1.2rem 5rem}
+    .lw h1{font-size:1.6rem;font-weight:800;letter-spacing:-.02em;margin-bottom:.3rem}
+    .tabs{display:flex;gap:.4rem;margin:1rem 0 .4rem}
+    .tabs button{appearance:none;background:var(--surf2);border:1px solid var(--border2);color:var(--dim);padding:.45rem .9rem;border-radius:9px;font-weight:700;font-size:.8rem;cursor:pointer}
+    .tabs button.active{background:var(--accent);color:var(--on-accent);border-color:var(--accent)}
+    /* Force readable (light-on-dark / dark-on-light) text across the per-product reference */
+    .lcard, .lcard .h, .lcard .prod, .lcard .vendor, .lcard .ver,
+    .lf, .lf .p, .lf .fmt, .sig, .detail,
+    .prow, .prow .pn, .prow .pv{color:var(--text) !important}
+    .tools{display:flex;gap:.6rem;margin:.6rem 0 1rem;flex-wrap:wrap}
+    .tools input{flex:1;min-width:200px}
+    .lcard{background:var(--surf4);border:1px solid var(--border2);border-radius:14px;padding:1rem 1.1rem;margin:.7rem 0;color:var(--text)}
+    .lcard .h{display:flex;align-items:baseline;gap:.5rem;flex-wrap:wrap}
+    .lcard .prod{font-size:1rem;font-weight:800}
+    .lcard .vendor{color:var(--muted);font-size:.78rem}
+    .chip{display:inline-block;font-size:.66rem;padding:.08rem .4rem;border:1px solid var(--border2);border-radius:5px;color:var(--muted)}
+    .chip.gen{color:var(--accent);border-color:var(--accent-line)}
+    .chip.cur{color:var(--ok,#22c55e);border-color:#22c55e55}
+    .lcard .ver{color:var(--dim);font-size:.8rem;margin:.4rem 0}
+    .lf{display:grid;grid-template-columns:1fr auto;gap:.3rem .8rem;margin:.3rem 0;padding:.45rem .6rem;background:#ffffff;border:1px solid #d9d9d9;border-radius:8px}
+    .lf .p{font-family:var(--mono);font-size:.76rem;color:#161616 !important;word-break:break-all}
+    .lf .fmt{font-size:.72rem;color:#5a5a5a !important;white-space:nowrap}
+    .sig{margin-top:.5rem;font-size:.82rem;color:var(--dim)}
+    .sig b{color:var(--accent)}
+    .cves{margin-top:.5rem;display:flex;gap:.35rem;flex-wrap:wrap}
+    .cves a{font-family:var(--mono);font-size:.7rem;padding:.08rem .4rem;border:1px solid var(--border2);border-radius:5px;color:var(--muted);text-decoration:none}
+    .cves a:hover{border-color:var(--accent);color:var(--accent)}
+    .prow{display:flex;align-items:center;gap:.6rem;padding:.6rem .7rem;border:1px solid var(--border2);border-radius:11px;margin:.4rem 0;background:var(--surf4);color:var(--text)}
+    .prow .meta{min-width:0;flex:1}
+    .prow .pn{font-weight:700;font-size:.86rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .prow .pv{color:var(--muted);font-size:.72rem}
+    .prow .btn{flex:0 0 auto}
+    .btn{appearance:none;background:var(--surf2);border:1px solid var(--border2);color:var(--text);padding:.4rem .75rem;border-radius:8px;font-weight:600;font-size:.78rem;cursor:pointer}
+    .btn:hover:not(:disabled){border-color:var(--muted)} .btn:disabled{opacity:.5;cursor:default}
+    .detail{margin:.3rem 0 .7rem;padding:.3rem .2rem}
+    @media (max-width:720px){ .lf{grid-template-columns:1fr} .lf .fmt{white-space:normal} }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand" onclick="location.href='/'" style="cursor:pointer"><img src="/favicon.svg" alt=""/><span><b>Vuln</b><b class="b2">Detection</b></span></div>
+    <div class="tagline">Log-file reference</div><div class="spacer"></div>
+    <a class="icon-btn ghost" href="/static/kev.html">KEV</a>
+    <a class="icon-btn accent" href="/">Home</a>
+  </div>
+
+  <div class="lw">
+    <h1>Per-product log-file reference</h1>
+    <p class="sub">Where each product writes its logs, the format, and the on-disk signal to hunt for. Curated for the big internet-exposed targets; for any other KEV product you can generate a reference with AI (cached after).</p>
+    <div class="tabs">
+      <button id="tab-curated" class="active" onclick="setTab('curated')">Curated references</button>
+      <button id="tab-kev" onclick="setTab('kev')">All KEV products</button>
+    </div>
+    <div class="tools"><input id="q" placeholder="Filter…" oninput="render()"/></div>
+    <div id="body"><div class="empty">Loading…</div></div>
+  </div>
+
+<script>
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let TAB="curated", CURATED=[], KEV=[], INDEX={};
+const key=(v,p)=>`${v}`.toLowerCase().trim()+"::"+`${p}`.toLowerCase().trim();
+async function api(url,opts){const r=await fetch(url,opts);if(!r.ok)throw new Error((await r.json().catch(()=>({}))).detail||("HTTP "+r.status));return r.json();}
+
+function entryCard(e){
+  return `<div class="lcard">
+    <div class="h"><span class="prod">${esc(e.product)}</span><span class="vendor">${esc(e.vendor)}</span>
+      ${e.category?`<span class="chip">${esc(e.category)}</span>`:""}
+      ${e.generated?'<span class="chip gen">AI-generated</span>':'<span class="chip cur">curated</span>'}</div>
+    <div class="ver">Affected: ${esc(e.versions||"—")}</div>
+    ${(e.logs||[]).map(l=>`<div class="lf"><div class="p">${esc(l.path)}</div><div class="fmt">${esc(l.format)}</div></div>`).join("")}
+    <div class="sig"><b>Signal:</b> ${esc(e.signal)}</div>
+    ${(e.cves||[]).length?`<div class="cves">${e.cves.map(c=>`<a href="/?cve=${esc(c)}">${esc(c)}</a>`).join("")}</div>`:""}
+  </div>`;
+}
+
+function render(){
+  const q=(document.getElementById("q").value||"").toLowerCase();
+  const body=document.getElementById("body");
+  if(TAB==="curated"){
+    const items=CURATED.filter(e=>!q||JSON.stringify(e).toLowerCase().includes(q));
+    body.innerHTML=items.length?items.map(entryCard).join(""):'<div class="empty">No matches.</div>';
+  }else{
+    const items=KEV.filter(r=>!q||(r.vendor+" "+r.product).toLowerCase().includes(q));
+    body.innerHTML=items.length?items.map((r,i)=>{
+      const k=key(r.vendor,r.product); const have=INDEX[k];
+      return `<div>
+        <div class="prow">
+          <div class="meta"><div class="pn">${esc(r.product)} <span class="pv">· ${esc(r.vendor)} · ${r.count} CVE${r.count>1?'s':''}</span></div></div>
+          ${have?`<button class="btn" onclick="toggle('${k}',this)">View</button>`
+                :`<button class="btn" data-k="${k}" onclick="gen('${esc(r.vendor)}','${esc(r.product)}','${esc(r.sample_cve||'')}',this)">Generate (AI)</button>`}
+        </div>
+        <div class="detail" id="d-${k}" hidden>${have?entryCard(have):''}</div>
+      </div>`;}).join(""):'<div class="empty">No matches.</div>';
+  }
+}
+function toggle(k,btn){const d=document.getElementById("d-"+k);if(!d)return;d.hidden=!d.hidden;btn.textContent=d.hidden?"View":"Hide";}
+async function gen(vendor,product,cve,btn){
+  btn.disabled=true;const o=btn.textContent;btn.textContent="Generating…";
+  try{
+    const e=await api("/api/logmap/generate",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({vendor,product,cve})});
+    INDEX[key(vendor,product)]=e; render();
+    const d=document.getElementById("d-"+key(vendor,product)); if(d){d.hidden=false;}
+  }catch(err){btn.disabled=false;btn.textContent=o;alert(err.message);}
+}
+function setTab(t){TAB=t;document.getElementById("tab-curated").classList.toggle("active",t==="curated");document.getElementById("tab-kev").classList.toggle("active",t==="kev");render();}
+
+async function boot(){
+  try{
+    const lm=await api("/api/logmap"); CURATED=lm.entries||[];
+    CURATED.forEach(e=>INDEX[key(e.vendor,e.product)]=e);
+    render();
+    const kv=await api("/api/logmap/kev?limit=600"); KEV=kv.products||[];
+  }catch(e){document.getElementById("body").innerHTML=`<div class="note warn">${esc(e.message)}</div>`;}
+}
+boot();
+</script>
+</body>
+</html>

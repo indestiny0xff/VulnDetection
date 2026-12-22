@@ -1,0 +1,67 @@
+{
+  "name": "vuln-detection-desktop",
+  "productName": "VulnDetection",
+  "version": "1.0.0",
+  "description": "Desktop app for VulnDetection: runs the local server and opens the UI.",
+  "homepage": "https://github.com/indestiny0xff/VulnDetection",
+  "license": "MIT",
+  "author": {
+    "name": "VulnDetection contributors",
+    "email": "noreply@users.noreply.github.com"
+  },
+  "private": true,
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --publish never",
+    "dist:linux": "electron-builder --linux --publish never",
+    "dist:win": "electron-builder --win --publish never",
+    "dist:mac": "electron-builder --mac --publish never"
+  },
+  "build": {
+    "appId": "com.vulndetection.desktop",
+    "productName": "VulnDetection",
+    "artifactName": "VulnDetection-${version}-${os}-${arch}.${ext}",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["src/**/*", "build/icon.png", "build/icons/**", "package.json"],
+    "extraResources": [
+      { "from": "../app", "to": "server/app", "filter": ["**/*", "!**/__pycache__/**", "!**/*.pyc"] },
+      { "from": "../static", "to": "server/static" },
+      { "from": "../requirements.txt", "to": "server/requirements.txt" },
+      { "from": "../.env.example", "to": "server/.env.example" }
+    ],
+    "afterPack": "build/afterPack.js",
+    "win": { "target": [{ "target": "nsis", "arch": ["x64"] }], "icon": "build/icon.ico" },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "shortcutName": "VulnDetection",
+      "include": "build/installer.nsh",
+      "license": "../LICENSE",
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "runAfterFinish": true,
+      "uninstallDisplayName": "VulnDetection",
+      "deleteAppDataOnUninstall": false
+    },
+    "linux": {
+      "target": [{ "target": "deb", "arch": ["x64"] }],
+      "category": "Network",
+      "synopsis": "LLM-assisted detection engineering: desktop app",
+      "maintainer": "VulnDetection contributors <noreply@users.noreply.github.com>",
+      "executableName": "vulndetection",
+      "icon": "build/icons"
+    },
+    "mac": {
+      "target": [{ "target": "dmg", "arch": ["x64", "arm64"] }],
+      "category": "public.app-category.developer-tools",
+      "icon": "build/icon.png",
+      "identity": null
+    }
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  }
+}

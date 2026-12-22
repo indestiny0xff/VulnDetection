@@ -1,0 +1,35 @@
+# ── Secrets and local configuration ─────────────────────────────────────────
+.env
+.env.*
+!.env.example
+
+# ── Runtime data (cases, generated packs, validation logs, keys) ─────────────
+data/*
+!data/.gitkeep
+
+# ── Python ──────────────────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+
+# ── Editors and OS ──────────────────────────────────────────────────────────
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# ── Agent / tooling scratch ─────────────────────────────────────────────────
+memory/
+.claude/
+
+# ── Desktop app ─────────────────────────────────────────────────────────────
+desktop/node_modules/
+desktop/dist/
+.vendor/

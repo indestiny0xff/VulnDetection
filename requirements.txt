@@ -1,0 +1,9 @@
+fastapi>=0.118,<1
+uvicorn[standard]>=0.37,<1
+pydantic>=2.9,<3
+pydantic-settings>=2.10,<3
+httpx[http2]>=0.28,<1
+cryptography>=43
+anthropic>=1,<2
+pyyaml>=6
+pysigma>=0.11

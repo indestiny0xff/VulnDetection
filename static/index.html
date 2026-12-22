@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+  <title>VulnDetection</title>
+  <meta name="theme-color" content="#000000"/>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
+  <link rel="stylesheet" href="/static/app.css"/>
+  <script>
+    // Apply saved theme before paint to avoid a flash. Default accent = black (monochrome).
+    (function(){var h=document.documentElement;var a="black";try{if(localStorage.getItem("dc-mode")==="light")h.setAttribute("data-theme","light");a=localStorage.getItem("dc-accent")||"black";}catch(e){}h.setAttribute("data-accent",a);})();
+  </script>
+</head>
+<body>
+  <div class="topbar">
+    <button class="icon-btn ghost hamburger" onclick="UI.toggleSidebar()" aria-label="Menu">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M3 6h18M3 12h18M3 18h18"/></svg>
+    </button>
+    <div class="brand" onclick="UI.goHome()" style="cursor:pointer">
+      <img src="/favicon.svg" alt=""/>
+      <span><b>Vuln</b><b class="b2">Detection</b></span>
+    </div>
+    <div class="tagline">Generate detection, then prove it against a live vulnerable lab</div>
+    <div class="spacer"></div>
+    <span id="llm-pill" class="pill"><span class="d"></span>LLM</span>
+    <button class="icon-btn accent txt" onclick="UI.openAssistant()" title="AI assistant">AI</button>
+    <div class="theme-menu" id="theme-menu">
+      <button class="icon-btn txt" onclick="UI.toggleThemeMenu(event)" title="Accent colour" aria-haspopup="true" aria-expanded="false">Theme</button>
+      <div class="theme-list" id="theme-list">
+        <button data-accent="black" onclick="UI.setAccent('black')"><span class="theme-dot" style="background:#e6e8ee"></span>Black</button>
+        <button data-accent="purple" onclick="UI.setAccent('purple')"><span class="theme-dot" style="background:#8b5cf6"></span>Purple</button>
+        <button data-accent="red" onclick="UI.setAccent('red')"><span class="theme-dot" style="background:#ef4444"></span>Red</button>
+        <button data-accent="blue" onclick="UI.setAccent('blue')"><span class="theme-dot" style="background:#3b82f6"></span>Blue</button>
+        <button data-accent="green" onclick="UI.setAccent('green')"><span class="theme-dot" style="background:#22c55e"></span>Green</button>
+      </div>
+    </div>
+    <button class="icon-btn" onclick="UI.toggleMode()" title="Light / dark" id="mode-btn">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" id="mode-ico"><path d="M21 12.8A9 9 0 1 1 11.2 3 7 7 0 0 0 21 12.8z"/></svg>
+    </button>
+    <button class="icon-btn txt" onclick="UI.openSettings()" title="Settings">Settings</button>
+    <button class="icon-btn ghost txt" onclick="UI.openAudit()" title="Activity">Activity</button>
+    <a class="icon-btn ghost hide-sm" href="/static/kev.html" title="CISA KEV">KEV</a>
+    <a class="icon-btn ghost hide-sm" href="/static/logs.html" title="Log-file reference">Logs</a>
+    <a class="icon-btn ghost hide-sm" href="/static/walkthrough.html" title="Illustrated walkthrough">Guide</a>
+    <a class="icon-btn ghost hide-sm" href="/static/docs.html" title="Docs">Docs</a>
+    <a class="icon-btn ghost hide-sm" href="/static/api.html" title="API">API</a>
+  </div>
+
+  <div class="scrim" id="scrim" onclick="UI.closeSidebar()"></div>
+
+  <div class="wrap">
+    <aside class="side" id="side">
+      <div class="side-head">
+        <h2>Menu</h2>
+      </div>
+      <nav class="side-nav top">
+        <a href="#" onclick="UI.goHome();return false"><span class="ic">▚</span>CVE Catalogue</a>
+        <a href="#" onclick="UI.openAddCve();return false"><span class="ic">＋</span>Add CVE</a>
+        <a href="/static/kev.html"><span class="ic">▣</span>CISA KEV catalogue</a>
+        <a href="/static/logs.html"><span class="ic">▤</span>Log-file reference</a>
+        <a href="/static/walkthrough.html"><span class="ic">▥</span>Walkthrough</a>
+        <a href="/static/docs.html"><span class="ic">▦</span>Docs</a>
+        <a href="/static/api.html"><span class="ic">▧</span>API</a>
+      </nav>
+    </aside>
+
+    <main class="main" id="main">
+      <div class="empty">Select a CVE on the left, or add one, to generate a detection pack.</div>
+    </main>
+  </div>
+
+  <!-- AI assistant drawer -->
+  <div class="scrim" id="ai-scrim" onclick="UI.closeAssistant()"></div>
+  <aside class="drawer" id="ai-drawer">
+    <div class="drawer-head">
+      <svg viewBox="0 0 24 24" fill="none" stroke="var(--accent)" stroke-width="2" style="width:20px;height:20px"><path d="M12 3a4 4 0 0 1 4 4v1a4 4 0 0 1-8 0V7a4 4 0 0 1 4-4z"/><path d="M5 21v-1a7 7 0 0 1 14 0v1"/></svg>
+      <h3>AI Assistant</h3>
+      <button class="icon-btn ghost sm" onclick="UI.closeAssistant()">✕</button>
+    </div>
+    <div class="drawer-body" id="ai-body"></div>
+    <div class="drawer-foot">
+      <input id="ai-input" placeholder="Ask about this CVE, the rules, the check…" onkeydown="if(event.key==='Enter')UI.sendAssistant()"/>
+      <button class="btn primary" id="ai-send" onclick="UI.sendAssistant()">Send</button>
+    </div>
+  </aside>
+
+  <!-- Settings modal -->
+  <div class="modal-bg" id="settings-modal">
+    <div class="modal">
+      <h3>LLM Settings</h3>
+      <div class="field"><label>Provider</label><select id="s-provider" onchange="UI.onProviderChange()"></select></div>
+      <div class="field"><label>Model <span class="muted" id="s-model-hint"></span></label><input id="s-model" placeholder="(provider default)"/></div>
+      <div class="field" id="s-url-field" style="display:none"><label>Base URL</label><input id="s-url" placeholder="https://host/v1"/></div>
+      <div class="field"><label>Reasoning effort</label>
+        <select id="s-effort"><option>low</option><option>medium</option><option selected>high</option><option>xhigh</option><option>max</option></select></div>
+      <div class="field"><label>API key <span class="muted" id="s-key-hint"></span></label><input id="s-key" type="password" placeholder="leave blank to keep existing"/></div>
+      <div class="note warn">The key is encrypted at rest with <code>DETECT_SECRET</code> and never returned by the API.</div>
+      <div class="btn-row" style="margin-top:1rem;justify-content:flex-end">
+        <button class="btn ghost" onclick="UI.closeModal('settings-modal')">Cancel</button>
+        <button class="btn primary" id="s-save" onclick="UI.saveSettings()">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Add CVE modal -->
+  <div class="modal-bg" id="addcve-modal">
+    <div class="modal">
+      <h3>Add / edit CVE</h3>
+      <div class="field"><label>CVE id</label><input id="c-id" placeholder="CVE-2024-XXXXX"/></div>
+      <div class="note" id="c-nvd-hint">Just enter the CVE number — the <b>title, description, affected versions and tags are filled automatically from NVD</b> when you save.</div>
+      <details id="c-advanced" style="margin:.3rem 0">
+        <summary class="muted" style="cursor:pointer;font-size:.78rem">Edit details manually (optional)</summary>
+        <div class="field" style="margin-top:.5rem"><label>Title</label><input id="c-title" placeholder="auto from NVD"/></div>
+        <div class="field"><label>Description</label><textarea id="c-desc" rows="5" placeholder="auto from NVD"></textarea></div>
+        <div class="field"><label>Tags (comma separated)</label><input id="c-tags" placeholder="auto from NVD"/></div>
+      </details>
+      <div class="btn-row" style="margin-top:.4rem;justify-content:flex-end">
+        <button class="btn ghost" onclick="UI.closeModal('addcve-modal')">Cancel</button>
+        <button class="btn primary" id="c-save" onclick="UI.saveCve()">Save</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Audit modal -->
+  <div class="modal-bg" id="audit-modal">
+    <div class="modal" style="max-width:760px">
+      <h3>Activity log</h3>
+      <div class="field" style="margin-bottom:.3rem">
+        <input id="audit-q" type="search" autocomplete="off" placeholder="Filter: action, CVE id, date, any value… (several words = all must match)" oninput="UI.filterAudit()"/>
+      </div>
+      <div class="muted" id="audit-count" style="font-size:.72rem;margin-bottom:.4rem"></div>
+      <div id="audit-body" class="audit" style="max-height:55vh;overflow:auto"></div>
+      <div class="btn-row" style="margin-top:1rem;justify-content:flex-end">
+        <button class="btn ghost" onclick="UI.closeModal('audit-modal')">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- radar sweep / detection glyph, transparent background (for background mark) -->
+  <circle cx="16" cy="16" r="9" fill="none" stroke="#ffffff" stroke-width="2"/>
+  <circle cx="16" cy="16" r="4.5" fill="none" stroke="#ffffff" stroke-width="1.6" opacity="0.6"/>
+  <path d="M16 16 L23 10" stroke="#ffffff" stroke-width="2" stroke-linecap="round"/>
+  <circle cx="16" cy="16" r="1.6" fill="#ffffff"/>
+  <circle cx="21" cy="12" r="1.6" fill="#ffffff"/>
+</svg>

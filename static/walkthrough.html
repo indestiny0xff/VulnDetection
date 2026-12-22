@@ -1,0 +1,174 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+  <title>VulnDetection — Walkthrough</title>
+  <meta name="theme-color" content="#000000"/>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
+  <link rel="stylesheet" href="/static/app.css"/>
+  <script>(function(){try{if(localStorage.getItem("dc-mode")==="light")document.documentElement.setAttribute("data-theme","light");}catch(e){}})();</script>
+  <style>
+    .doc-wrap{max-width:900px;margin:0 auto;padding:1.6rem 1.2rem 5rem}
+    .doc-wrap h1{font-size:1.8rem;font-weight:800;letter-spacing:-.02em;margin-bottom:.3rem}
+    .doc-wrap h2{font-size:1.2rem;font-weight:800;margin:2.4rem 0 .6rem;padding-top:1rem;border-top:1px solid var(--border)}
+    .doc-wrap h3{font-size:.95rem;font-weight:800;margin:1.2rem 0 .4rem;color:var(--accent)}
+    .doc-wrap p{color:var(--dim);margin:.55rem 0;line-height:1.55}
+    .doc-wrap li{color:var(--dim);margin:.3rem 0 .3rem 1.1rem;line-height:1.5}
+    .doc-wrap b{color:var(--text)}
+    .doc-wrap code{font-family:var(--mono);background:var(--surf3);padding:.08rem .35rem;border-radius:5px;font-size:.85em;color:var(--text)}
+    .doc-wrap pre{font-family:var(--mono);background:var(--surf2);border:1px solid var(--border);border-radius:10px;padding:.8rem 1rem;overflow:auto;font-size:.82rem;color:var(--text);margin:.7rem 0;line-height:1.5}
+    .lead{font-size:1.05rem;color:var(--muted)!important}
+    figure{margin:1rem 0 1.4rem}
+    figure img{width:100%;display:block;border:1px solid var(--border);border-radius:12px;box-shadow:0 6px 24px rgba(0,0,0,.35)}
+    figcaption{color:var(--muted);font-size:.8rem;margin-top:.45rem;text-align:center}
+    .pill{display:inline-block;background:var(--accent-soft);border:1px solid var(--accent-line);color:var(--accent);font-size:.7rem;font-weight:800;padding:.08rem .5rem;border-radius:999px;vertical-align:middle;margin-left:.3rem}
+    .ok{color:#16a34a;font-weight:700}
+    .flow{font-family:var(--mono);font-size:.8rem;white-space:pre;overflow:auto}
+    table.el{width:100%;border-collapse:collapse;margin:.6rem 0;font-size:.85rem}
+    table.el th,table.el td{border:1px solid var(--border);padding:.4rem .6rem;text-align:left;color:var(--dim)}
+    table.el th{color:var(--text);background:var(--surf2)}
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand" onclick="location.href='/'" style="cursor:pointer"><img src="/favicon.svg" alt=""/><span><b>Vuln</b><b class="b2">Detection</b></span></div>
+    <div class="tagline">Walkthrough</div><div class="spacer"></div>
+    <a class="icon-btn" href="/static/docs.html">Docs</a>
+    <a class="icon-btn accent" href="/">Home</a>
+  </div>
+
+  <div class="doc-wrap">
+    <h1>The full walkthrough</h1>
+    <p class="lead"><b>Generate detection, then <i>prove</i> it against a live vulnerable lab.</b></p>
+    <p>This guide walks the whole platform end to end, feature by feature, using one real CVE as the worked example: <b>CVE-2025-55182 &mdash; &ldquo;React2Shell&rdquo;</b>, a pre-authentication RCE in React Server Components. Every screenshot is the real app, and every engine result shown is a real run captured against a live lab &mdash; nothing here is mocked.</p>
+    <div class="note">The core idea: an LLM is good at <b>drafting</b> detections, but you should never trust a rule you have not seen fire. Generation is a <b>hypothesis</b>; the platform proves it against a vulnerable instance you launch, a real PoC you run, and the actual telemetry that attack produced.</div>
+
+    <h2>The 30-second mental model</h2>
+<pre class="flow">  pick a CVE  ─►  enrich (NVD/KEV)  ─►  GENERATE detection pack        (hypothesis)
+                                           Sigma · Suricata · Falco
+                                           hunting queries · discovery check
+                                               │
+  launch a loopback Docker lab  ─►  run a real PoC in a sandbox
+                                           capture before/after log diff + pcap
+                                               │
+  PROVE it:  does Sigma fire on the captured logs?               (ground truth)
+             does Suricata alert on the attack pcap?
+             does the discovery check flag the live target?
+                                               │
+  rebuild the pack FROM real telemetry · edit any rule · 🛠 AI-troubleshoot a failing rule</pre>
+
+    <h2>1 &middot; The CVE catalogue</h2>
+    <p>The landing page is the catalogue: public reference CVEs plus anything you add. Each card shows severity, tags, CVSS and how many packs you have generated. The filter box does a live match across CVE id, product and tags. Click a card to open it &mdash; we pick <b>CVE-2025-55182</b>.</p>
+    <figure><img src="/static/img/walkthrough/01-catalogue.jpg" alt="CVE catalogue"/><figcaption>The CVE catalogue with the live filter.</figcaption></figure>
+    <p><b>Add your own:</b> you do <b>not</b> need the CVE in NVD &mdash; give a name + product/version hint and load a PoC by URL, and the pipeline still works. That matters when a PoC drops before the CVE is issued.</p>
+
+    <h2>2 &middot; Enrichment &mdash; NVD + CISA KEV</h2>
+    <p>Opening the CVE pulls the authoritative record from <b>NVD 2.0</b> (and flags it if it is on the <b>CISA KEV</b> list): the CVSS vector, exact affected version ranges, the CWE and reference links &mdash; the ground facts the generator must respect. For React2Shell that is <b>CVSS 10 / CWE-502</b>.</p>
+    <figure><img src="/static/img/walkthrough/02-cve-nvd.jpg" alt="NVD enrichment and generation controls"/><figcaption>NVD enrichment, affected ranges, and the generation controls.</figcaption></figure>
+
+    <h2>3 &middot; Generate the detection pack <span class="pill">the hypothesis</span></h2>
+    <p><b>Generate detection pack</b> asks the model for a full pack in one shot, or use the per-element chips to generate just one. A pack contains:</p>
+    <table class="el">
+      <tr><th>Element</th><th>What it is</th></tr>
+      <tr><td><b>Sigma rule</b></td><td>Vendor-neutral log detection (evaluated with pySigma, pure Python)</td></tr>
+      <tr><td><b>Suricata rule</b></td><td>Network IDS signatures (loaded into the real Suricata engine)</td></tr>
+      <tr><td><b>Falco rule</b></td><td>Runtime syscall detection &mdash; for local/kernel/container exploits</td></tr>
+      <tr><td><b>Hunting queries</b></td><td>KQL / SPL / Elastic one-liners</td></tr>
+      <tr><td><b>Event-log guidance</b></td><td>What to turn on and where the signal lands</td></tr>
+      <tr><td><b>Discovery check</b></td><td>A <b>non-intrusive</b> Python fingerprint script (never an exploit)</td></tr>
+      <tr><td><b>Mitigations / References</b></td><td>Fix guidance and sources</td></tr>
+    </table>
+    <div class="note warn"><b>Safety:</b> the discovery check is fingerprint-only by construction. The generation prompt forbids exploit payloads, command execution, destructive input and reverse shells. The check is shown to you before it can ever run.</div>
+    <p>The pack view below is the telemetry-grounded one we build in step 8 &mdash; note the <b>⚡ telemetry-grounded</b> badge and the summary, which calls out exactly what the grounding changed.</p>
+    <figure><img src="/static/img/walkthrough/05-pack-summary.jpg" alt="Detection pack summary with grounded badge"/><figcaption>Pack summary, the ⚡ telemetry-grounded badge, and the discovery-check validator.</figcaption></figure>
+
+    <h2>4 &middot; Launch a vulnerable lab <span class="pill">loopback only</span></h2>
+    <p>The <b>Lab instance</b> card builds an intentionally-vulnerable container of the affected version. You review the generated <code>docker-compose</code> before launch, and the lab is <b>bound to loopback only</b> &mdash; it cannot be reached from the network. For React2Shell this is a Next.js 19.2.0 app on <code>127.0.0.1:3000</code>.</p>
+    <figure><img src="/static/img/walkthrough/03-lab-poc-packs.jpg" alt="Lab instance, Proof-of-concept and Previous packs"/><figcaption>Lab instance, the Proof-of-concept card, and Previous packs (Open / Delete).</figcaption></figure>
+
+    <h2>5 &middot; Find a real PoC</h2>
+    <p><b>Find PoCs</b> searches <b>nomi-sec</b> for public exploit code (or paste a git URL into <i>Prepare</i>). Results are ranked by stars; the live filter box narrows a long list. Each result has <b>View</b>, <b>README</b> and <b>Use</b>.</p>
+    <figure><img src="/static/img/walkthrough/04-find-pocs.jpg" alt="Find PoCs results with filter"/><figcaption>nomi-sec PoC results for React2Shell, with the filter bar.</figcaption></figure>
+    <div class="note warn"><b>Safety:</b> PoC code is third-party and untrusted. It runs in a <b>disposable Docker sandbox</b> that shares <b>only the lab container's network namespace</b> &mdash; never your host. The clone is mounted <b>read-only</b>; you can read and edit any file before running.</div>
+    <p><b>Prepare</b> clones the repo and runs a <i>usage probe</i> (it installs the PoC's requirements first, then runs it with <code>--help</code>). It also suggests a ready-to-run command, e.g.:</p>
+<pre>pip install -r requirements.txt 2&gt;/dev/null; pip install requests urllib3 2&gt;/dev/null; python3 exploit.py {host} {port}</pre>
+
+    <h2>6 &middot; Run the PoC &rarr; capture real telemetry</h2>
+    <p>With the lab up, <b>Run</b> executes the (edited) command in the sandbox. Many PoCs want an interactive shell &mdash; the <b>stdin / commands to send</b> box lets you queue commands to pipe in (e.g. <code>id</code>, <code>whoami</code>), so a shell PoC runs non-interactively. The run captures the PoC's <b>stdout/stderr</b>, the <b>before/after log diff</b>, and a <b>pcap</b> of the attack traffic.</p>
+    <p>Real captured exploit output against the live lab:</p>
+<pre>[+] Target is VULNERABLE</pre>
+    <p>That diff and pcap are the <b>ground truth</b> the rest of the pipeline proves against.</p>
+
+    <h2>7 &middot; Prove each detection &mdash; don't trust it</h2>
+    <p>Every rule tab has a <b>Prove it &mdash; don't trust it</b> panel. This is the heart of the platform.</p>
+
+    <h3>Sigma</h3>
+    <p>The Sigma tab shows the rule (with ATT&amp;CK tags), a <b>✎ Edit</b> button, and the Prove panel. <b>Test against telemetry</b> runs the rule &mdash; via <b>pySigma, pure Python, always available</b> &mdash; against the real captured log lines.</p>
+    <figure><img src="/static/img/walkthrough/06-sigma.jpg" alt="Sigma tab with Prove panel"/><figcaption>Sigma rule, ✎ Edit, and the Prove / 🛠 AI-troubleshoot panel.</figcaption></figure>
+    <p>Real result against the captured React2Shell telemetry: <span class="ok">Sigma matched = true</span>.</p>
+
+    <h3>Suricata</h3>
+    <p>The Suricata tab holds the network signatures. <b>Validate / test</b> loads them into the <b>real Suricata engine</b> and replays them on the captured attack pcap. If no Suricata binary is on the host, the app runs it <b>on-demand in a container</b> &mdash; so Validate/Test works at a click either way.</p>
+    <figure><img src="/static/img/walkthrough/07-suricata.jpg" alt="Suricata tab with multiple alert rules"/><figcaption>Multiple Suricata signatures, each proven on the real attack pcap.</figcaption></figure>
+    <p>Real result replaying the attack pcap:</p>
+<pre>Suricata: validate valid = true   (engine: docker)
+          scan ran = true, fired = true, alerts = 10
+          sids: 9551821, 9551822, 9551823, 9551826, 9551827</pre>
+
+    <h3>Falco</h3>
+    <p>Falco is the runtime (eBPF/syscall) engine &mdash; it applies when the exploit runs on the host kernel rather than over the network. <b>Validate</b> confirms the rule loads; behavioural proof comes from running the PoC under a syscall trace.</p>
+
+    <h3>Discovery check</h3>
+    <p>The <b>Validate the discovery check</b> card (host/port pre-filled from your lab) runs the fingerprint script against the live target. The validation runner <b>refuses any target that is not loopback / RFC1918 / ULA / link-local</b>, so it can never scan the internet.</p>
+    <p>Real verdict against the live lab: <span class="ok">verdict = vulnerable, confidence = high</span>.</p>
+
+    <h2>8 &middot; Rebuild the pack <i>from</i> the real attack <span class="pill">⚡ telemetry-grounded</span></h2>
+    <p>This is the feature that makes the tool fast for 0-days. Once you have a capture, the <b>⚡ Build detection pack from this attack</b> button feeds the real captured log lines + pcap summary + PoC output back to the model and regenerates the pack <b>grounded in what the attack actually produced</b>. The resulting pack carries the <b>⚡ telemetry-grounded</b> badge, and its summary states exactly what grounding fixed. For React2Shell it closed two real gaps:</p>
+    <div class="note">&ldquo;The Sigma rule now also matches raw log lines, because the captured container log has no <code>cs-method</code> or <code>cs-body</code> fields. The Suricata rules no longer depend on <code>$HOME_NET</code>, which by default excludes the 127.0.0.1 target in the capture.&rdquo;</div>
+    <p>Those are exactly the kind of gaps that make a hand-written rule silently fail in production &mdash; caught here because the rule was tested on real telemetry.</p>
+
+    <h2>9 &middot; Edit any rule inline</h2>
+    <p>Every rule (Sigma / Suricata / Falco / discovery check / event-log guidance) has a <b>✎ Edit</b> button: tweak the rule in place, <b>Save</b>, and immediately re-run <b>Prove it</b> to confirm your edit still fires. The edit persists to the pack and is re-testable.</p>
+
+    <h2>10 &middot; 🛠 AI troubleshoot &mdash; fix a failing rule automatically</h2>
+    <p>When a rule <i>doesn't</i> work &mdash; Suricata rejects it, Sigma doesn't match, the discovery check errors &mdash; the <b>🛠 AI troubleshoot</b> button (next to <i>Test</i> in every Prove panel) hands the model three things:</p>
+    <ul>
+      <li>the <b>failing rule</b> itself,</li>
+      <li>the <b>engine's error / test output</b>,</li>
+      <li>the <b>real captured telemetry</b> it has to work against,</li>
+    </ul>
+    <p>and applies the corrected element back into the pack. Then you re-run <b>Prove it</b> to confirm. This loop is real and verified &mdash; here is an actual run where we deliberately broke the Suricata rule, then let AI troubleshoot fix it:</p>
+<pre>BEFORE troubleshoot:  valid = false            (engine rejected the rule)
+🛠 AI troubleshoot  →  suricata regenerated from the error + telemetry
+AFTER troubleshoot:   valid = true,  fired = true,  alerts = 8</pre>
+    <p>The whole cycle is audited (see step 12):</p>
+<pre>pack.edit               field=suricata
+test.suricata           valid=false  fired=false
+pack.troubleshoot.start section=suricata
+pack.troubleshoot.ok    section=suricata
+test.suricata           valid=true   fired=true</pre>
+
+    <h2>11 &middot; Manage packs &mdash; open, delete, regenerate</h2>
+    <p>The <b>Previous packs</b> card lists every pack for the CVE with <b>Open</b> and <b>Delete</b>. Open restores a pack with all its tabs and re-testable rules; Delete removes it and its run directory. The pack's <b>Regenerate with feedback</b> box lets you steer a fresh generation in words.</p>
+
+    <h2>12 &middot; Everything is logged &mdash; the Activity trail</h2>
+    <p><b>Activity</b> opens an append-only audit log of every action &mdash; enrichment, generation, each test, edits, troubleshoots &mdash; with a multi-word filter. The screenshot below shows the real troubleshoot cycle from step 10 recorded in order.</p>
+    <figure><img src="/static/img/walkthrough/08-activity.jpg" alt="Activity log"/><figcaption>The append-only audit log, with the troubleshoot cycle visible.</figcaption></figure>
+
+    <h2>13 &middot; Per-product log-file reference</h2>
+    <p><b>Log-file reference</b> is a curated map of where each big internet-exposed product writes its logs, the format, and the on-disk signal to hunt for &mdash; with an <b>All KEV products</b> tab and AI generation (cached) for anything not curated.</p>
+    <figure><img src="/static/img/walkthrough/10-logref.jpg" alt="Per-product log-file reference"/><figcaption>The per-product log-file reference.</figcaption></figure>
+
+    <h2>14 &middot; Settings &mdash; bring your own model</h2>
+    <p><b>Settings</b> configures the LLM provider (Anthropic Claude / OpenAI), the model, and the reasoning effort. The API key is <b>encrypted at rest</b> with <code>DETECT_SECRET</code> and <b>never returned by the API</b> &mdash; the field shows only whether a key is set.</p>
+    <figure><img src="/static/img/walkthrough/09-settings.jpg" alt="LLM settings"/><figcaption>LLM settings &mdash; the key is encrypted at rest and never returned.</figcaption></figure>
+
+    <h2>15 &middot; Same pipeline from the command line</h2>
+    <p>Everything above is scriptable. The CLI (<code>vulndetection.sh</code> / <code>.ps1</code> / <code>.cmd</code>, or <code>python -m app.cli</code>) exposes the same handlers, and every command returns JSON <b>and</b> CSV <b>and</b> a text view. (Lab launch and PoC runs are web-UI only, by design &mdash; they execute third-party code.)</p>
+
+    <h2>The through-line</h2>
+    <p>Generation is the easy half and the untrustworthy half. VulnDetection makes you <b>earn</b> the detection: launch the real vulnerable app, run the real exploit, capture what it actually did, and only believe a rule once you have watched it fire on that evidence &mdash; with the model on hand to ground the pack in the real telemetry and to repair any rule that doesn't fire.</p>
+  </div>
+</body>
+</html>

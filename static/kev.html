@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+  <title>VulnDetection — CISA KEV</title>
+  <meta name="theme-color" content="#000000"/>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
+  <link rel="stylesheet" href="/static/app.css"/>
+  <script>(function(){try{if(localStorage.getItem("dc-mode")==="light")document.documentElement.setAttribute("data-theme","light");var a=localStorage.getItem("dc-accent")||"black";document.documentElement.setAttribute("data-accent",a);}catch(e){}})();</script>
+  <style>
+    .kev-wrap{max-width:1100px;margin:0 auto;padding:1.4rem 1.2rem 5rem}
+    .kev-head{display:flex;align-items:flex-end;gap:.8rem;flex-wrap:wrap;margin-bottom:1rem}
+    .kev-head h1{font-size:1.6rem;font-weight:800;letter-spacing:-.02em}
+    .kev-tools{display:flex;gap:.6rem;flex-wrap:wrap;margin-bottom:1rem;align-items:center}
+    .kev-tools #q{flex:1;min-width:160px}
+    .kev-ransom{display:flex;align-items:center;gap:.45rem;font-size:.8rem;color:var(--dim);white-space:nowrap;flex:0 0 auto;cursor:pointer}
+    .kev-ransom input{flex:0 0 auto;width:16px;height:16px;min-width:0;margin:0;cursor:pointer}
+    table.kev{width:100%;border-collapse:collapse;font-size:.8rem}
+    table.kev th{text-align:left;color:var(--muted);font-weight:700;font-size:.7rem;text-transform:uppercase;padding:.5rem .6rem;border-bottom:1px solid var(--border);position:sticky;top:0;background:var(--bg)}
+    table.kev td{padding:.55rem .6rem;border-bottom:1px solid var(--border);color:var(--dim);vertical-align:top}
+    table.kev tr:hover td{background:var(--surf)}
+    .kev .cid{font-family:var(--mono);font-weight:700;color:var(--text);white-space:nowrap}
+    .kev .ransom{color:var(--accent);font-weight:700}
+    .chip{display:inline-block;font-size:.66rem;padding:.08rem .4rem;border:1px solid var(--border2);border-radius:5px;color:var(--muted)}
+
+    /* ── mobile: the table becomes stacked cards ───────────────────────────── */
+    @media (max-width:720px){
+      .kev-wrap{padding:1rem .8rem 4rem}
+      .kev-head h1{font-size:1.3rem}
+      table.kev, table.kev tbody, table.kev tr, table.kev td{display:block;width:100%}
+      table.kev thead{display:none}
+      table.kev tr{background:var(--surf);border:1px solid var(--border);border-radius:12px;padding:.7rem .85rem;margin:0 0 .7rem}
+      table.kev td{border:none;padding:.2rem 0}
+      table.kev tr:hover td{background:transparent}
+      table.kev td[data-l]::before{content:attr(data-l);display:block;font-size:.62rem;text-transform:uppercase;letter-spacing:.04em;color:var(--muted);font-weight:700;margin-bottom:.1rem}
+      .kev .cid{font-size:.9rem}
+      .kev td.cve-td{border-bottom:1px solid var(--border);padding-bottom:.45rem;margin-bottom:.35rem}
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand" onclick="location.href='/'" style="cursor:pointer"><img src="/favicon.svg" alt=""/><span><b>Vuln</b><b class="b2">Detection</b></span></div>
+    <div class="tagline">CISA Known Exploited Vulnerabilities</div><div class="spacer"></div>
+    <a class="icon-btn ghost" href="/static/logs.html">Logs</a>
+    <a class="icon-btn accent" href="/">Home</a>
+  </div>
+
+  <div class="kev-wrap">
+    <div class="kev-head"><h1>CISA KEV Catalogue</h1><div class="sub" id="meta">loading…</div></div>
+    <div class="note">Actively-exploited vulnerabilities CISA requires federal agencies to patch. This is the priority queue for detection — the most-targeted internet-exposed products. Click a CVE to open it in the app (adds it and enriches from NVD).</div>
+    <div class="kev-tools">
+      <input id="q" placeholder="Search CVE, vendor, product, name…" oninput="debounced()"/>
+      <label class="kev-ransom"><input type="checkbox" id="ransom" onchange="load()"/> Ransomware-linked only</label>
+    </div>
+    <div id="body"><div class="empty">Loading KEV…</div></div>
+  </div>
+
+<script>
+const esc=s=>String(s==null?"":s).replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+let timer=null;
+function debounced(){clearTimeout(timer);timer=setTimeout(load,250);}
+async function api(url){const r=await fetch(url);if(!r.ok)throw new Error((await r.json().catch(()=>({}))).detail||("HTTP "+r.status));return r.json();}
+async function load(){
+  const q=encodeURIComponent(document.getElementById("q").value.trim());
+  const ransom=document.getElementById("ransom").checked?"&ransomware=true":"";
+  document.getElementById("body").innerHTML='<div class="empty">Loading…</div>';
+  try{
+    const d=await api(`/api/kev?limit=5000&q=${q}${ransom}`);
+    document.getElementById("meta").textContent=`v${d.catalogVersion||"?"} · ${d.count||0} total · showing ${d.vulnerabilities.length} of ${d.total}`;
+    if(!d.vulnerabilities.length){document.getElementById("body").innerHTML='<div class="empty">No matches.</div>';return;}
+    document.getElementById("body").innerHTML=`<table class="kev"><thead><tr>
+      <th>CVE</th><th>Vendor / Product</th><th>Vulnerability</th><th>Added</th><th>Ransomware</th></tr></thead><tbody>${
+      d.vulnerabilities.map(v=>`<tr>
+        <td class="cve-td"><a class="cid" href="/?cve=${esc(v.cveID)}">${esc(v.cveID)}</a></td>
+        <td data-l="Vendor / Product"><b style="color:var(--text)">${esc(v.vendorProject)}</b> <span class="chip">${esc(v.product)}</span></td>
+        <td data-l="Vulnerability">${esc(v.vulnerabilityName)}<br><span style="color:var(--muted);font-size:.72rem">${esc((v.shortDescription||"").slice(0,160))}</span></td>
+        <td data-l="Added" style="white-space:nowrap">${esc(v.dateAdded)}</td>
+        <td data-l="Ransomware">${(v.knownRansomwareCampaignUse||"").toLowerCase()==="known"?'<span class="ransom">● Known</span>':'<span class="muted">—</span>'}</td>
+      </tr>`).join("")}</tbody></table>`;
+  }catch(e){document.getElementById("body").innerHTML=`<div class="note warn">${esc(e.message)}</div>`;}
+}
+load();
+</script>
+</body>
+</html>

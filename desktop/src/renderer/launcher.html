@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"/>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'"/>
+  <meta name="viewport" content="width=device-width, initial-scale=1"/>
+  <title>VulnDetection</title>
+  <link rel="stylesheet" href="launcher.css"/>
+</head>
+<body>
+  <img class="mark" src="mark.svg" alt=""/>
+  <header class="top">
+    <div class="brand"><b>Vuln</b><span>Detection</span></div>
+    <div class="spacer"></div>
+    <span class="version" id="version"></span>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <h1 id="title">Control center</h1>
+      <p class="lead">Start the local server, keep the vulnerability data fresh, and configure the engine — then open the app.</p>
+    </section>
+
+    <section class="stats" id="stats"></section>
+
+    <section class="actions">
+      <button class="btn primary" id="btn-start">Start server</button>
+      <button class="btn" id="btn-open" disabled>Open app</button>
+      <button class="btn" id="btn-stop" disabled>Stop server</button>
+      <button class="btn ghost" id="btn-kev" disabled>Update KEV catalogue</button>
+    </section>
+
+    <section class="panel">
+      <h2>LLM</h2>
+      <div class="grid">
+        <label>Provider</label>
+        <select id="llm-provider"></select>
+        <label>API key</label>
+        <input id="llm-key" type="password" placeholder="sk-ant-… (stored encrypted; leave blank to keep current)"/>
+        <label>Model</label>
+        <input id="llm-model" placeholder="default for the provider"/>
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="btn-save-llm" disabled title="Start the server first">Save LLM</button>
+      </div>
+      <p class="hint">The key is encrypted at rest, so saving it needs the server running. You can also set <code>DETECT_LLM_API_KEY</code> in the environment before starting.</p>
+    </section>
+
+    <section class="panel">
+      <h2>Docker &amp; engine</h2>
+      <p class="hint" style="margin:0 0 .8rem">Tune these before you start the server — the engine reads them on launch.</p>
+      <div class="grid">
+        <label>App name</label>
+        <input id="cfg-name" placeholder="VulnDetection"/>
+        <label>PoC sandbox image</label>
+        <input id="cfg-image" placeholder="python:3.11-slim"/>
+        <label>Docker timeout (s)</label>
+        <input id="cfg-docker-timeout" type="number" min="30" placeholder="300"/>
+        <label>PoC timeout (s)</label>
+        <input id="cfg-poc-timeout" type="number" min="30" placeholder="240"/>
+      </div>
+      <div class="toggles">
+        <label class="switch"><input type="checkbox" id="pref-docker"/> <span>Enable Docker labs</span></label>
+        <label class="switch"><input type="checkbox" id="pref-poc"/> <span>Enable the PoC runner</span></label>
+      </div>
+      <div class="btn-row">
+        <button class="btn" id="btn-save-cfg">Save Docker settings</button>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Startup</h2>
+      <div class="toggles">
+        <label class="switch"><input type="checkbox" id="pref-startup"/> <span>Start VulnDetection when I sign in</span></label>
+      </div>
+    </section>
+
+    <section class="panel">
+      <h2>Server log</h2>
+      <pre id="log" class="log">Server not started.</pre>
+    </section>
+  </main>
+
+  <div id="toast" role="status"></div>
+  <script src="launcher.js"></script>
+</body>
+</html>

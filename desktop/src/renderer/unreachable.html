@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <title>VulnDetection</title>
+  <style>
+    body{margin:0;background:#03050a;color:#e4ecf8;font-family:system-ui,sans-serif;
+      min-height:100vh;display:flex;align-items:center;justify-content:center;text-align:center;padding:2rem}
+    .box{max-width:460px}
+    h1{font-size:1.4rem;margin:0 0 .6rem}span{color:#7c3aed}
+    p{color:#8497b0;font-size:.9rem;line-height:1.6}
+    code{background:#0d1224;border:1px solid #1e2f4a;border-radius:6px;padding:.1rem .4rem;font-size:.82rem}
+    button{margin-top:1.2rem;background:#7c3aed;color:#fff;border:none;border-radius:8px;
+      padding:.6rem 1.1rem;font-weight:700;cursor:pointer}
+  </style>
+</head>
+<body>
+  <div class="box">
+    <h1>Vuln<span>Detection</span></h1>
+    <p>The local server isn't reachable yet. Start it manually with
+       <code>./run.sh</code> (or <code>python3 -m uvicorn app.main:app</code>),
+       then reload.</p>
+    <button onclick="location.href='http://127.0.0.1:8700'">Reload</button>
+  </div>
+</body>
+</html>

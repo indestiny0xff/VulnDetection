@@ -1,0 +1,110 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"/>
+  <title>VulnDetection — API</title>
+  <meta name="theme-color" content="#000000"/>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
+  <link rel="stylesheet" href="/static/app.css"/>
+  <script>(function(){try{if(localStorage.getItem("dc-mode")==="light")document.documentElement.setAttribute("data-theme","light");}catch(e){}})();</script>
+  <style>
+    .api-wrap{max-width:900px;margin:0 auto;padding:1.6rem 1.2rem 5rem}
+    .api-wrap h1{font-size:1.7rem;font-weight:800;letter-spacing:-.02em}
+    .api-wrap .lead{color:var(--muted);margin:.3rem 0 1.2rem}
+    .ep{border:1px solid var(--border);border-radius:12px;margin:.6rem 0;overflow:hidden;background:var(--surf)}
+    .ep summary{display:flex;align-items:center;gap:.7rem;padding:.7rem .9rem;cursor:pointer;list-style:none}
+    .ep summary::-webkit-details-marker{display:none}
+    .verb{font-family:var(--mono);font-size:.68rem;font-weight:800;padding:.2rem .5rem;border-radius:6px;letter-spacing:.05em;min-width:3.4rem;text-align:center}
+    .verb.get{color:var(--accent);border:1px solid var(--accent-line);background:var(--accent-soft)}
+    .verb.post{color:var(--on-accent);background:var(--accent)}
+    .path{font-family:var(--mono);font-size:.82rem;font-weight:700}
+    .sum{color:var(--muted);font-size:.78rem;margin-left:auto;text-align:right}
+    .ep .body{padding:0 .9rem .9rem;border-top:1px solid var(--border)}
+    .ep .body p{color:var(--dim);font-size:.82rem;margin:.6rem 0}
+    .grp{font-size:.72rem;font-weight:800;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin:1.6rem 0 .4rem}
+    pre.code{margin:.4rem 0}
+    .tip{font-size:.8rem}
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand" onclick="location.href='/'" style="cursor:pointer"><img src="/favicon.svg" alt=""/><span><b>Vuln</b><b class="b2">Detection</b></span></div>
+    <div class="tagline">API reference</div><div class="spacer"></div>
+    <a class="icon-btn" href="/static/docs.html">Docs</a>
+    <a class="icon-btn" href="/api/docs">Swagger</a>
+    <a class="icon-btn accent" href="/">Home</a>
+  </div>
+
+  <div class="api-wrap">
+    <h1>HTTP API</h1>
+    <p class="lead">All endpoints are under <code>/api</code> and speak JSON. This page is generated live from the server's OpenAPI schema. Interactive docs: <a href="/api/docs">/api/docs</a> · raw schema: <a href="/api/openapi.json">/api/openapi.json</a></p>
+    <div id="api-body"><div class="empty">Loading schema…</div></div>
+  </div>
+
+<script>
+const esc = s => String(s??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const GROUPS = [
+  ["Catalogue & NVD", ["/api/cves","/api/nvd"]],
+  ["Generation & packs", ["/api/generate","/api/packs"]],
+  ["Validation (safe discovery)", ["/api/validate"]],
+  ["Docker lab", ["/api/lab"]],
+  ["AI assistant", ["/api/assistant"]],
+  ["Settings & system", ["/api/settings","/api/providers","/api/audit","/api/health"]],
+];
+function groupOf(path){ for(const [name,prefixes] of GROUPS){ if(prefixes.some(p=>path.startsWith(p))) return name; } return "Other"; }
+function bodyExample(op, spec){
+  const ref = op.requestBody?.content?.["application/json"]?.schema?.["$ref"];
+  if(!ref) return null;
+  const name = ref.split("/").pop();
+  const sch = spec.components?.schemas?.[name];
+  if(!sch?.properties) return null;
+  const ex={};
+  for(const [k,v] of Object.entries(sch.properties)){
+    ex[k]= v.default!==undefined?v.default : (v.type==="array"?[] : v.type==="integer"?0 : v.type==="boolean"?false : (v.example||"…"));
+  }
+  return JSON.stringify(ex,null,2);
+}
+(async function(){
+  const body=document.getElementById("api-body");
+  let spec;
+  try{ spec=await (await fetch("/api/openapi.json")).json(); }
+  catch(e){ body.innerHTML='<div class="note warn">Could not load the schema. Is the server running the latest build?</div>'; return; }
+  const rows=[];
+  for(const [path,methods] of Object.entries(spec.paths||{})){
+    if(!path.startsWith("/api")||path.startsWith("/api/openapi")||path==="/api/docs") continue;
+    for(const [verb,op] of Object.entries(methods)){
+      if(!["get","post","put","delete"].includes(verb)) continue;
+      rows.push({path,verb,op,group:groupOf(path)});
+    }
+  }
+  const byGroup={};
+  for(const r of rows){ (byGroup[r.group]=byGroup[r.group]||[]).push(r); }
+  const order=GROUPS.map(g=>g[0]).concat(["Other"]);
+  let html="";
+  for(const g of order){
+    const items=byGroup[g]; if(!items||!items.length) continue;
+    items.sort((a,b)=>a.path.localeCompare(b.path));
+    html+=`<div class="grp">${esc(g)}</div>`;
+    for(const {path,verb,op} of items){
+      const ex=bodyExample(op,spec);
+      html+=`<details class="ep"><summary>
+        <span class="verb ${verb}">${verb.toUpperCase()}</span>
+        <span class="path">${esc(path)}</span>
+        <span class="sum">${esc(op.summary||op.description||"")}</span></summary>
+        <div class="body">
+          ${op.description?`<p>${esc(op.description)}</p>`:""}
+          ${ex?`<div class="tip muted">Request body</div><pre class="code">${esc(ex)}</pre>
+            <div class="tip muted" style="margin-top:.5rem">Try it</div>
+            <pre class="code">curl -s -X ${verb.toUpperCase()} ${location.origin}${esc(path)} \\
+  -H "Content-Type: application/json" \\
+  -d '${esc(ex.replace(/\n\s*/g," "))}'</pre>`
+          : verb==="get"?`<pre class="code">curl -s ${location.origin}${esc(path)}</pre>`:""}
+        </div></details>`;
+    }
+  }
+  body.innerHTML=html||'<div class="empty">No endpoints found.</div>';
+})();
+</script>
+</body>
+</html>
