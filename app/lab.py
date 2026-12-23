@@ -21,6 +21,7 @@ from typing import Any
 
 import yaml
 
+from . import llm_log
 from .config import settings
 from .llm.base import LLMError
 from .llm.config import Resolved
@@ -129,7 +130,9 @@ async def generate_compose(
         "Produce the docker-compose lab in the block format."
     )
     try:
-        reply = await client.turn(SYSTEM, [client.user_message(prompt)], tools=[], max_tokens=6000)
+        reply = await llm_log.run_turn(
+            client, SYSTEM, [client.user_message(prompt)], [], 6000,
+            use_case="lab", cve_id=cve_id, request=f"compose: {product_hint} {version_hint}")
     finally:
         await client.close()
     if reply.stop == "refusal":

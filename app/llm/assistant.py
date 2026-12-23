@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .. import llm_log
 from .base import LLMError
 from .config import Resolved
 from .providers import build_client
@@ -76,7 +77,10 @@ async def chat(
                 convo.append(client.user_message(content))
             else:
                 convo.append({"role": "assistant", "content": content})
-        reply = await client.turn(SYSTEM, convo, tools=[], max_tokens=max_tokens)
+        reply = await llm_log.run_turn(
+            client, SYSTEM, convo, [], max_tokens, use_case="assistant",
+            cve_id=(cve or {}).get("cve_id", ""),
+            request=(messages[-1].get("content", "")[:300] if messages else ""))
     finally:
         await client.close()
     if reply.stop == "refusal":

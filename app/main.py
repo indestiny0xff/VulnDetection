@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from . import store
+from . import db, store
 from .config import settings
 from .cve import SEED
 from .llm import config as llm_config
@@ -30,6 +30,7 @@ def create_app() -> FastAPI:
     @app.on_event("startup")
     async def _startup() -> None:
         pathlib.Path(settings.data_dir).mkdir(parents=True, exist_ok=True)
+        db.init()  # open SQLite, create schema, import any legacy JSON store once
         llm_config.load_file()
         store.seed_cves(SEED)
         cfg = llm_config.resolve()

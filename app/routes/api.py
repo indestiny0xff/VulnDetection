@@ -9,7 +9,7 @@ from fastapi import APIRouter, HTTPException
 
 import shutil
 
-from .. import appconfig, audit, kev, lab, logmap, nvd, poc, store
+from .. import appconfig, audit, kev, lab, llm_log, logmap, nvd, poc, store
 from ..config import settings
 from ..llm import config as llm_config
 from ..llm.assistant import chat as assistant_chat
@@ -108,6 +108,44 @@ def get_capture_full(cve_id: str, capture_id: str):
     if not cap:
         raise HTTPException(404, "Unknown capture")
     return cap
+
+
+@router.delete("/cves/{cve_id}/captures/{capture_id}")
+def delete_capture(cve_id: str, capture_id: str):
+    """Delete one saved capture (telemetry / log diff)."""
+    existed = store.delete_capture(cve_id, capture_id)
+    if existed:
+        audit.record("capture.delete", cve_id=cve_id, capture_id=capture_id)
+    return {"deleted": existed}
+
+
+# ── LLM activity log ─────────────────────────────────────────────────────────
+
+
+@router.get("/llm/calls")
+def llm_calls(use_case: str = "", cve_id: str = "", limit: int = 200):
+    """The log of LLM calls, newest first; optionally filtered by use-case/CVE."""
+    return {
+        "use_cases": llm_log.use_cases(),
+        "calls": llm_log.list_calls(use_case or None, cve_id or None, limit),
+    }
+
+
+@router.delete("/llm/calls")
+def clear_llm_calls(use_case: str = ""):
+    """Clear the LLM activity log (optionally just one use-case)."""
+    n = llm_log.clear(use_case or None)
+    audit.record("llm.calls.clear", use_case=use_case or "all", deleted=n)
+    return {"deleted": n}
+
+
+@router.delete("/logmap/{product_key}")
+def delete_logmap_entry(product_key: str):
+    """Delete one generated Log-file reference entry so it can be re-guessed."""
+    existed = logmap.delete_gen(product_key)
+    if existed:
+        audit.record("logmap.delete", product_key=product_key)
+    return {"deleted": existed}
 
 
 @router.delete("/cves/{cve_id}")

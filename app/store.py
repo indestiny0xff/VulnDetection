@@ -1,19 +1,19 @@
-"""File-backed persistence.
+"""Persistence for the CVE catalogue, packs, captures and validations.
 
-Layout under ``<data_dir>``:
-    cves.json                         the CVE catalogue (seed + user additions)
-    packs/<cve>/<run>.json            a generated detection pack
-    packs/<cve>/<run>/check.py        the pack's discovery check script
-    validations/<cve>/<run>.json      results of validating a check in a lab
+Backed by the SQLite database in :mod:`app.db` (one file, ``data/app.db``). The
+public functions keep the same shapes they had under the earlier JSON file store,
+so the rest of the app is unchanged; existing JSON data is imported once on first
+boot by :func:`app.db.migrate_from_files`.
 
-Everything is plain JSON so a run can be inspected, diffed and version-controlled
-outside the app.
+Two kinds of artefact still live on disk because Docker / the check runner read
+them as files: a pack's ``check.py`` and the per-lab ``docker-compose.yml``. The
+database remains the source of truth — the ``check.py`` is (re)written from the
+stored pack whenever it is needed.
 """
 
 from __future__ import annotations
 
 import datetime as dt
-import json
 import logging
 import pathlib
 import re
@@ -21,6 +21,7 @@ import secrets
 import shutil
 from typing import Any
 
+from . import db
 from .config import settings
 
 log = logging.getLogger(__name__)
@@ -50,47 +51,65 @@ def new_run_id() -> str:
 # ── CVE catalogue ─────────────────────────────────────────────────────────────
 
 
-def _cve_file() -> pathlib.Path:
-    return _root() / "cves.json"
+def _save_cve_entry(entry: dict[str, Any]) -> dict[str, Any]:
+    cid = entry["cve_id"]
+    db.execute(
+        "INSERT INTO cves(cve_id,title,description,tags,source,added_at,updated_at,data) "
+        "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(cve_id) DO UPDATE SET "
+        "title=excluded.title, description=excluded.description, tags=excluded.tags, "
+        "source=excluded.source, updated_at=excluded.updated_at, data=excluded.data",
+        (cid, entry.get("title", ""), entry.get("description", ""), db.dumps(entry.get("tags", [])),
+         entry.get("source", ""), entry.get("added_at", _now()), _now(), db.dumps(entry)),
+    )
+    return entry
 
 
 def load_cves() -> dict[str, dict[str, Any]]:
-    path = _cve_file()
-    if not path.exists():
-        return {}
-    try:
-        data = json.loads(path.read_text())
-        return data if isinstance(data, dict) else {}
-    except Exception as exc:
-        log.error("Failed to read cves.json: %s", exc)
-        return {}
+    rows = db.query("SELECT data FROM cves")
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        entry = db.loads(r["data"], {})
+        if isinstance(entry, dict) and entry.get("cve_id"):
+            out[entry["cve_id"]] = entry
+    return out
 
 
 def save_cves(cves: dict[str, dict[str, Any]]) -> None:
-    _cve_file().write_text(json.dumps(cves, indent=2))
+    """Replace the whole catalogue (used rarely; targeted helpers are preferred)."""
+    with db._lock:
+        c = db.connect()
+        c.execute("DELETE FROM cves")
+        c.executemany(
+            "INSERT INTO cves(cve_id,title,description,tags,source,added_at,updated_at,data) "
+            "VALUES(?,?,?,?,?,?,?,?)",
+            [(cid, e.get("title", ""), e.get("description", ""), db.dumps(e.get("tags", [])),
+              e.get("source", ""), e.get("added_at", _now()), _now(), db.dumps({**e, "cve_id": cid}))
+             for cid, e in cves.items() if isinstance(e, dict)],
+        )
+        c.commit()
+
+
+def get_cve(cve_id: str) -> dict[str, Any] | None:
+    row = db.query_one("SELECT data FROM cves WHERE cve_id=?", (cve_id,))
+    return db.loads(row["data"], None) if row else None
 
 
 def seed_cves(seed: dict[str, dict[str, Any]]) -> None:
     """Add seed CVEs that are not already present (never overwrites user edits)."""
-    cves = load_cves()
-    changed = False
     for cid, meta in seed.items():
-        if cid not in cves:
-            cves[cid] = {**meta, "added_at": _now(), "source": "seed"}
-            changed = True
-    if changed:
-        save_cves(cves)
+        if db.query_one("SELECT 1 FROM cves WHERE cve_id=?", (cid,)):
+            continue
+        _save_cve_entry({**meta, "cve_id": cid, "added_at": _now(), "source": "seed"})
 
 
 def delete_cve(cve_id: str) -> bool:
-    """Remove a CVE from the catalogue and best-effort delete all of its data
-    (packs, captures, validations, poc clones, lab files). Returns True if the
-    catalogue entry existed. Does not touch running Docker containers."""
-    cves = load_cves()
-    existed = cve_id in cves
-    if existed:
-        del cves[cve_id]
-        save_cves(cves)
+    """Remove a CVE and all of its data (packs, captures, validations) from the
+    DB, plus best-effort delete its on-disk artefacts (check scripts, lab files,
+    poc clones). Returns True if the catalogue entry existed. Leaves running
+    Docker containers alone."""
+    existed = bool(db.query_one("SELECT 1 FROM cves WHERE cve_id=?", (cve_id,)))
+    for table in ("cves", "packs", "captures", "validations"):
+        db.execute(f"DELETE FROM {table} WHERE cve_id=?", (cve_id,))
     for sub in ("packs", "captures", "validations", "poc", "labs"):
         d = _root() / sub / _safe_id(cve_id)
         if d.is_dir():
@@ -99,9 +118,8 @@ def delete_cve(cve_id: str) -> bool:
 
 
 def set_nvd(cve_id: str, nvd: dict[str, Any]) -> dict[str, Any]:
-    cves = load_cves()
-    entry = cves.get(cve_id) or {"cve_id": cve_id, "title": "", "description": "", "tags": [],
-                                 "added_at": _now(), "source": "nvd"}
+    entry = get_cve(cve_id) or {"cve_id": cve_id, "title": "", "description": "", "tags": [],
+                                "added_at": _now(), "source": "nvd"}
     entry["nvd"] = nvd
     # Fill title / description / tags from NVD if the entry is bare, so a CVE
     # added from KEV or a deep-link is immediately usable for lab + generation.
@@ -113,43 +131,121 @@ def set_nvd(cve_id: str, nvd: dict[str, Any]) -> dict[str, Any]:
     sev = (nvd.get("cvss") or {}).get("severity", "").lower()
     if sev and sev not in entry.get("tags", []):
         entry.setdefault("tags", []).append(sev)
-    cves[cve_id] = entry
-    save_cves(cves)
-    return entry
+    return _save_cve_entry(entry)
+
+
+def upsert_cve(cve_id: str, title: str, description: str, tags: list[str]) -> dict[str, Any]:
+    existing = get_cve(cve_id) or {}
+    entry = {
+        "cve_id": cve_id,
+        "title": title or existing.get("title", ""),
+        "description": description or existing.get("description", ""),
+        "tags": tags or existing.get("tags", []),
+        "added_at": existing.get("added_at", _now()),
+        "source": existing.get("source", "user"),
+    }
+    # Preserve any other fields already on the entry (e.g. nvd).
+    for k, v in existing.items():
+        entry.setdefault(k, v)
+    return _save_cve_entry(entry)
+
+
+# ── Packs ─────────────────────────────────────────────────────────────────────
+
+
+def _packs_dir(cve_id: str) -> pathlib.Path:
+    return _root() / "packs" / _safe_id(cve_id)
+
+
+def save_pack(cve_id: str, run_id: str, pack: dict[str, Any]) -> dict[str, Any]:
+    prior = db.query_one("SELECT created_at FROM packs WHERE cve_id=? AND run_id=?", (cve_id, run_id))
+    created = (prior or {}).get("created_at") or _now()
+    record = {"cve_id": cve_id, "run_id": run_id, "created_at": created, "pack": pack}
+    db.execute(
+        "INSERT INTO packs(cve_id,run_id,created_at,updated_at,vuln_class,model,engine,data) "
+        "VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(cve_id,run_id) DO UPDATE SET "
+        "updated_at=excluded.updated_at, vuln_class=excluded.vuln_class, "
+        "model=excluded.model, engine=excluded.engine, data=excluded.data",
+        (cve_id, run_id, created, _now(), pack.get("vuln_class", ""), pack.get("_model", ""),
+         pack.get("_engine", "llm"), db.dumps(record)),
+    )
+    # Drop the check script as a standalone file so the runner can execute it.
+    code = (pack.get("check") or {}).get("code") or ""
+    if code:
+        run_dir = _packs_dir(cve_id) / _safe_id(run_id)
+        run_dir.mkdir(parents=True, exist_ok=True)
+        (run_dir / "check.py").write_text(code)
+    return record
+
+
+def list_packs(cve_id: str) -> list[dict[str, Any]]:
+    rows = db.query(
+        "SELECT run_id,created_at,vuln_class,model FROM packs WHERE cve_id=? "
+        "ORDER BY created_at DESC, run_id DESC", (cve_id,))
+    return rows
+
+
+def get_pack(cve_id: str, run_id: str) -> dict[str, Any] | None:
+    row = db.query_one("SELECT data FROM packs WHERE cve_id=? AND run_id=?", (cve_id, run_id))
+    return db.loads(row["data"], None) if row else None
+
+
+def check_script_path(cve_id: str, run_id: str) -> pathlib.Path:
+    """Path to the pack's discovery check. Written from the stored pack on demand
+    so it exists even when only the DB has it."""
+    p = _packs_dir(cve_id) / _safe_id(run_id) / "check.py"
+    if not p.exists():
+        rec = get_pack(cve_id, run_id)
+        code = ((rec or {}).get("pack", {}).get("check") or {}).get("code") or ""
+        if code:
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(code)
+    return p
+
+
+def delete_pack(cve_id: str, run_id: str) -> bool:
+    existed = bool(db.query_one("SELECT 1 FROM packs WHERE cve_id=? AND run_id=?", (cve_id, run_id)))
+    db.execute("DELETE FROM packs WHERE cve_id=? AND run_id=?", (cve_id, run_id))
+    run_dir = _packs_dir(cve_id) / _safe_id(run_id)
+    if run_dir.is_dir():
+        shutil.rmtree(run_dir, ignore_errors=True)
+    return existed
+
+
+# ── Captures ──────────────────────────────────────────────────────────────────
 
 
 def save_capture(cve_id: str, run_id: str, capture: dict[str, Any]) -> dict[str, Any]:
-    d = _root() / "captures" / _safe_id(cve_id)
-    d.mkdir(parents=True, exist_ok=True)
     cap_id = new_run_id()
     record = {"cve_id": cve_id, "run_id": run_id, "capture_id": cap_id,
               "created_at": _now(), **capture}
-    (d / f"{cap_id}.json").write_text(json.dumps(record, indent=2))
+    db.execute(
+        "INSERT INTO captures(cve_id,capture_id,run_id,created_at,data) VALUES(?,?,?,?,?)",
+        (cve_id, cap_id, run_id, record["created_at"], db.dumps(record)),
+    )
     return record
 
 
 def list_captures(cve_id: str) -> list[dict[str, Any]]:
     """Capture records for a CVE, newest first."""
-    d = _root() / "captures" / _safe_id(cve_id)
-    if not d.exists():
-        return []
-    out = []
-    for f in sorted(d.glob("*.json"), reverse=True):
-        try:
-            out.append(json.loads(f.read_text()))
-        except Exception:
-            pass
-    return out
+    rows = db.query(
+        "SELECT data FROM captures WHERE cve_id=? ORDER BY created_at DESC, capture_id DESC", (cve_id,))
+    return [db.loads(r["data"], {}) for r in rows]
 
 
 def get_capture(cve_id: str, capture_id: str) -> dict[str, Any] | None:
-    f = _root() / "captures" / _safe_id(cve_id) / f"{_safe_id(capture_id)}.json"
-    if not f.exists():
-        return None
-    try:
-        return json.loads(f.read_text())
-    except Exception:
-        return None
+    row = db.query_one("SELECT data FROM captures WHERE cve_id=? AND capture_id=?", (cve_id, capture_id))
+    return db.loads(row["data"], None) if row else None
+
+
+def delete_capture(cve_id: str, capture_id: str) -> bool:
+    existed = bool(db.query_one(
+        "SELECT 1 FROM captures WHERE cve_id=? AND capture_id=?", (cve_id, capture_id)))
+    db.execute("DELETE FROM captures WHERE cve_id=? AND capture_id=?", (cve_id, capture_id))
+    return existed
+
+
+# ── Labs (compose files stay on disk; Docker reads them) ──────────────────────
 
 
 def list_labs(cve_id: str) -> list[dict[str, Any]]:
@@ -175,100 +271,10 @@ def list_labs(cve_id: str) -> list[dict[str, Any]]:
     return out
 
 
-def upsert_cve(cve_id: str, title: str, description: str, tags: list[str]) -> dict[str, Any]:
-    cves = load_cves()
-    existing = cves.get(cve_id, {})
-    entry = {
-        "cve_id": cve_id,
-        "title": title or existing.get("title", ""),
-        "description": description or existing.get("description", ""),
-        "tags": tags or existing.get("tags", []),
-        "added_at": existing.get("added_at", _now()),
-        "source": existing.get("source", "user"),
-    }
-    cves[cve_id] = entry
-    save_cves(cves)
-    return entry
-
-
-# ── Packs ─────────────────────────────────────────────────────────────────────
-
-
-def _packs_dir(cve_id: str) -> pathlib.Path:
-    return _root() / "packs" / _safe_id(cve_id)
-
-
-def save_pack(cve_id: str, run_id: str, pack: dict[str, Any]) -> dict[str, Any]:
-    d = _packs_dir(cve_id)
-    d.mkdir(parents=True, exist_ok=True)
-    record = {"cve_id": cve_id, "run_id": run_id, "created_at": _now(), "pack": pack}
-    (d / f"{run_id}.json").write_text(json.dumps(record, indent=2))
-    # Also drop the check script as a standalone file for easy reuse.
-    code = (pack.get("check") or {}).get("code") or ""
-    if code:
-        run_dir = d / run_id
-        run_dir.mkdir(parents=True, exist_ok=True)
-        (run_dir / "check.py").write_text(code)
-    return record
-
-
-def list_packs(cve_id: str) -> list[dict[str, Any]]:
-    d = _packs_dir(cve_id)
-    if not d.exists():
-        return []
-    out = []
-    for f in sorted(d.glob("*.json"), reverse=True):
-        try:
-            rec = json.loads(f.read_text())
-            out.append({
-                "run_id": rec.get("run_id"),
-                "created_at": rec.get("created_at"),
-                "vuln_class": (rec.get("pack") or {}).get("vuln_class", ""),
-                "model": (rec.get("pack") or {}).get("_model", ""),
-            })
-        except Exception:
-            continue
-    return out
-
-
-def get_pack(cve_id: str, run_id: str) -> dict[str, Any] | None:
-    f = _packs_dir(cve_id) / f"{_safe_id(run_id)}.json"
-    if not f.exists():
-        return None
-    try:
-        return json.loads(f.read_text())
-    except Exception:
-        return None
-
-
-def check_script_path(cve_id: str, run_id: str) -> pathlib.Path:
-    return _packs_dir(cve_id) / _safe_id(run_id) / "check.py"
-
-
-def delete_pack(cve_id: str, run_id: str) -> bool:
-    """Delete one stored pack (its JSON and its run dir with the check script).
-    Returns True if the pack existed."""
-    d = _packs_dir(cve_id)
-    f = d / f"{_safe_id(run_id)}.json"
-    existed = f.exists()
-    if existed:
-        f.unlink()
-    run_dir = d / _safe_id(run_id)
-    if run_dir.is_dir():
-        shutil.rmtree(run_dir, ignore_errors=True)
-    return existed
-
-
 # ── Validations ───────────────────────────────────────────────────────────────
 
 
-def _val_dir(cve_id: str) -> pathlib.Path:
-    return _root() / "validations" / _safe_id(cve_id)
-
-
 def save_validation(cve_id: str, run_id: str, result: dict[str, Any]) -> dict[str, Any]:
-    d = _val_dir(cve_id)
-    d.mkdir(parents=True, exist_ok=True)
     val_id = new_run_id()
     record = {
         "cve_id": cve_id,
@@ -277,21 +283,19 @@ def save_validation(cve_id: str, run_id: str, result: dict[str, Any]) -> dict[st
         "created_at": _now(),
         "result": result,
     }
-    (d / f"{val_id}.json").write_text(json.dumps(record, indent=2))
+    db.execute(
+        "INSERT INTO validations(cve_id,validation_id,run_id,created_at,data) VALUES(?,?,?,?,?)",
+        (cve_id, val_id, run_id, record["created_at"], db.dumps(record)),
+    )
     return record
 
 
 def list_validations(cve_id: str, run_id: str | None = None) -> list[dict[str, Any]]:
-    d = _val_dir(cve_id)
-    if not d.exists():
-        return []
-    out = []
-    for f in sorted(d.glob("*.json"), reverse=True):
-        try:
-            rec = json.loads(f.read_text())
-            if run_id and rec.get("run_id") != run_id:
-                continue
-            out.append(rec)
-        except Exception:
-            continue
-    return out
+    if run_id:
+        rows = db.query(
+            "SELECT data FROM validations WHERE cve_id=? AND run_id=? ORDER BY created_at DESC",
+            (cve_id, run_id))
+    else:
+        rows = db.query(
+            "SELECT data FROM validations WHERE cve_id=? ORDER BY created_at DESC", (cve_id,))
+    return [db.loads(r["data"], {}) for r in rows]

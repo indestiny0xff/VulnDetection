@@ -9,43 +9,33 @@ first.
 
 from __future__ import annotations
 
-import json
 import logging
 from typing import Any
 
 import httpx
 
-from .store import _root
+from . import db
 
 log = logging.getLogger(__name__)
 
 KEV_URL = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json"
 
-
-def _kev_file():
-    d = _root() / "kev"
-    d.mkdir(parents=True, exist_ok=True)
-    return d / "kev.json"
+_KEV_KEY = "kev"
 
 
 def load_cached() -> dict[str, Any] | None:
-    f = _kev_file()
-    if not f.exists():
-        return None
-    try:
-        return json.loads(f.read_text())
-    except Exception:
-        return None
+    data = db.kv_get(_KEV_KEY)
+    return data if isinstance(data, dict) else None
 
 
 async def update() -> dict[str, Any]:
-    """Fetch the live KEV catalogue from CISA and cache it."""
+    """Fetch the live KEV catalogue from CISA and cache it in the database."""
     async with httpx.AsyncClient(timeout=60.0, follow_redirects=True,
                                  headers={"User-Agent": "VulnDetection"}) as client:
         resp = await client.get(KEV_URL)
     resp.raise_for_status()
     data = resp.json()
-    _kev_file().write_text(json.dumps(data))
+    db.kv_set(_KEV_KEY, data)
     return data
 
 

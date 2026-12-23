@@ -389,12 +389,12 @@ def by_cve(cve_id: str) -> list[dict[str, Any]]:
 # The curated map above is authoritative. To cover *every* product in the CISA
 # KEV catalogue without hand-writing hundreds of entries, the page lists the
 # distinct KEV products and, for any not curated, generates a log reference with
-# the LLM on demand and caches it under data/logmap_gen.json.
+# the LLM on demand and caches it in the database (the ``logmap`` table).
 
 import json  # noqa: E402
 import logging  # noqa: E402
 
-from .store import _root  # noqa: E402
+from . import db, llm_log  # noqa: E402
 
 _log = logging.getLogger(__name__)
 
@@ -410,23 +410,31 @@ def _curated_index() -> dict[str, dict[str, Any]]:
     return idx
 
 
-def _gen_file():
-    d = _root() / "logmap_gen.json"
-    return d
-
-
 def _load_gen() -> dict[str, dict[str, Any]]:
-    f = _gen_file()
-    if f.exists():
-        try:
-            return json.loads(f.read_text())
-        except Exception:
-            return {}
-    return {}
+    rows = db.query("SELECT product_key, entry FROM logmap")
+    out: dict[str, dict[str, Any]] = {}
+    for r in rows:
+        e = db.loads(r["entry"], None)
+        if isinstance(e, dict):
+            out[r["product_key"]] = e
+    return out
 
 
 def _save_gen(data: dict[str, dict[str, Any]]) -> None:
-    _gen_file().write_text(json.dumps(data, indent=2))
+    now = db._now()
+    for key, entry in data.items():
+        db.execute(
+            "INSERT INTO logmap(product_key,entry,updated_at) VALUES(?,?,?) "
+            "ON CONFLICT(product_key) DO UPDATE SET entry=excluded.entry, updated_at=excluded.updated_at",
+            (key, db.dumps(entry), now),
+        )
+
+
+def delete_gen(product_key: str) -> bool:
+    """Remove one generated log-file reference entry (so it can be re-guessed)."""
+    existed = bool(db.query_one("SELECT 1 FROM logmap WHERE product_key=?", (product_key,)))
+    db.execute("DELETE FROM logmap WHERE product_key=?", (product_key,))
+    return existed
 
 
 def product_key(vendor: str, product: str) -> str:
@@ -583,7 +591,9 @@ async def generate_entry(vendor: str, product: str, sample_cve: str = "", contex
     # thinking budget can't starve the JSON output.
     client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url, "low")
     try:
-        reply = await client.turn(_GEN_SYSTEM, [client.user_message(body)], tools=[], max_tokens=4000)
+        reply = await llm_log.run_turn(
+            client, _GEN_SYSTEM, [client.user_message(body)], [], 4000,
+            use_case="logmap", cve_id=sample_cve, request=f"log paths: {vendor} {product}")
     finally:
         await client.close()
     text = (reply.text or "").strip()

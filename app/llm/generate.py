@@ -19,6 +19,7 @@ import logging
 import re
 from typing import Any
 
+from .. import llm_log
 from .base import LLMError
 from .config import Resolved
 from .providers import build_client
@@ -261,7 +262,9 @@ async def interpret_logdiff(
     )
     client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url, cfg.effort)
     try:
-        reply = await client.turn(INTERPRET_SYSTEM, [client.user_message(body)], tools=[], max_tokens=max_tokens)
+        reply = await llm_log.run_turn(
+            client, INTERPRET_SYSTEM, [client.user_message(body)], [], max_tokens,
+            use_case="interpret", cve_id=cve_id, request=f"interpret log diff: {action}")
     finally:
         await client.close()
     return (reply.text or "").strip() or "(no interpretation returned)"
@@ -333,7 +336,9 @@ async def generate_section(
     user = _user_prompt(cve_id, title, description, extra) + "\n\n" + instr
     client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url, cfg.effort)
     try:
-        reply = await client.turn(SYSTEM, [client.user_message(user)], tools=[], max_tokens=max_tokens)
+        reply = await llm_log.run_turn(
+            client, SYSTEM, [client.user_message(user)], [], max_tokens,
+            use_case="generate-section", cve_id=cve_id, request=f"section: {section}")
     finally:
         await client.close()
     if reply.stop == "refusal":
@@ -364,7 +369,10 @@ async def generate_pack(
     client = build_client(cfg.provider, cfg.model, cfg.api_key, cfg.base_url, cfg.effort)
     try:
         messages = [client.user_message(_user_prompt(cve_id, title, description, extra, telemetry))]
-        reply = await client.turn(SYSTEM, messages, tools=[], max_tokens=max_tokens)
+        reply = await llm_log.run_turn(
+            client, SYSTEM, messages, [], max_tokens,
+            use_case="generate-pack", cve_id=cve_id,
+            request=("grounded on telemetry" if telemetry else "from CVE text"))
     finally:
         await client.close()
 
