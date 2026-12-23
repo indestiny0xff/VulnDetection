@@ -93,43 +93,55 @@ jobs:
         timeout-minutes: 8
         run: npm install
       - name: Build the installer
-        # The macOS runner wedges near 15 min and the job is then cancelled with
-        # its logs discarded, so a plain `timeout-minutes` loses everything.
-        # Instead run the build in the background under our own 10-min deadline:
-        # at the deadline we snapshot the process tree (to see which native tool
-        # is stuck) into the log, then SIGKILL it so the step fails normally and
-        # the if:always() log upload still runs.
-        timeout-minutes: 25
+        # The macOS runner intermittently wedges mid-build (a stuck native
+        # helper); the job is then cancelled with its logs discarded, so a plain
+        # `timeout-minutes` cannot catch it. Run the build in the background
+        # under our own 10-min deadline, and retry once: at the deadline we
+        # snapshot the process tree (which native tool is stuck) into the log
+        # and SIGKILL it, so a wedged attempt ends cleanly and a fresh attempt
+        # can succeed. The teed log is uploaded by the next step regardless.
+        timeout-minutes: 30
         shell: bash
         run: |
           set +e
           : > build-debug.log
-          npm run dist >> build-debug.log 2>&1 &
-          BUILD=$!
-          (
-            sleep 600
-            {
-              echo ""
-              echo ">>> 600s deadline reached; process snapshot before kill:"
-              ps axo pid,ppid,etime,command 2>/dev/null | grep -Ei 'electron|app-builder|hdiutil|codesign|xcrun|security|dmg|node' | grep -v grep
-            } >> build-debug.log 2>&1
-            pkill -9 -f electron-builder 2>/dev/null
-            pkill -9 -f app-builder 2>/dev/null
-            pkill -9 -f hdiutil 2>/dev/null
-            pkill -9 node 2>/dev/null
-          ) &
-          KILLER=$!
-          tail -f build-debug.log &
-          TAIL=$!
-          wait $BUILD
-          BUILD_RC=$?
-          kill "$KILLER" "$TAIL" 2>/dev/null
-          echo "DIST_EXIT=$BUILD_RC"
-          exit $BUILD_RC
+          rc=1
+          attempt=1
+          max=2
+          while [ "$attempt" -le "$max" ]; do
+            echo "=== build attempt $attempt/$max ===" | tee -a build-debug.log
+            : > attempt.log
+            npm run dist >> attempt.log 2>&1 &
+            BUILD=$!
+            (
+              sleep 600
+              {
+                echo ""
+                echo ">>> 600s deadline on attempt $attempt; process snapshot before kill:"
+                ps axo pid,ppid,etime,command 2>/dev/null | grep -Ei 'electron|app-builder|hdiutil|codesign|xcrun|security|dmg|node' | grep -v grep
+              } >> attempt.log 2>&1
+              pkill -9 -f electron-builder 2>/dev/null
+              pkill -9 -f app-builder 2>/dev/null
+              pkill -9 -f hdiutil 2>/dev/null
+              pkill -9 node 2>/dev/null
+            ) &
+            KILLER=$!
+            tail -f attempt.log &
+            TAIL=$!
+            wait $BUILD
+            rc=$?
+            kill "$KILLER" "$TAIL" 2>/dev/null
+            cat attempt.log >> build-debug.log
+            echo "=== attempt $attempt exit=$rc ===" | tee -a build-debug.log
+            [ "$rc" -eq 0 ] && break
+            attempt=$((attempt + 1))
+          done
+          echo "DIST_EXIT=$rc"
+          exit "$rc"
         env:
           # Installers are not signed with a developer certificate.
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
-          # Verbose electron-builder output, to pinpoint where macOS stalls.
+          # Verbose electron-builder output, kept for future diagnosis.
           DEBUG: "electron-builder"
       - name: Upload build log
         if: always()
