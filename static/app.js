@@ -283,14 +283,16 @@ const UI = {
       ${l.launched
         ? `<pre class="code" style="max-height:300px">${esc(l.compose||'')}</pre>`
         : `<textarea id="lab-compose-edit" class="code" spellcheck="false" style="width:100%;min-height:200px;height:280px;resize:vertical">${esc(l.compose||'')}</textarea>`}
-      ${l.launched?`<div class="verdict ${l.ok?'vuln':'unknown'}"><span class="ic">${l.ok?'▶':'!'}</span>
+      ${l.launched
+        ? `<div class="verdict ${l.ok?'vuln':'unknown'}"><span class="ic">${l.ok?'▶':'!'}</span>
           ${l.ok?`Running — reach it at 127.0.0.1:${(l.ports||[]).join(', ')}`:'Launch reported an error (see output)'}</div>
-        ${(l.stderr||l.stdout)?`<details><summary class="muted" style="cursor:pointer;font-size:.74rem">docker output</summary><pre class="code">${esc(l.stdout||'')}${l.stderr?'\n[stderr]\n'+esc(l.stderr):''}</pre></details>`:''}
-        <div class="btn-row" style="margin-top:.6rem"><button class="btn" onclick="UI.teardownLab()" title="docker compose down: removes the containers, volumes, networks and images this lab used">Tear down (containers + images)</button>
-          ${state.pack?`<button class="btn" onclick="UI.useLabForValidation()">Validate check</button>
-          <button class="btn primary" onclick="UI.captureLogDiff()">Run check &amp; diff logs</button>`:'<span class="muted" style="font-size:.74rem;align-self:center">Generate a pack to diff logs</span>'}</div>
-        <div id="logdiff">${state.capture?this.logDiffBody(state.capture):''}</div>`
-      :`<div class="btn-row" style="margin-top:.7rem"><button class="btn primary" id="lab-launch" onclick="UI.launchLab()">Launch (docker compose up)</button></div>`}`;
+        ${(l.stderr||l.stdout)?`<details><summary class="muted" style="cursor:pointer;font-size:.74rem">docker output</summary><pre class="code">${esc(l.stdout||'')}${l.stderr?'\n[stderr]\n'+esc(l.stderr):''}</pre></details>`:''}`
+        : `<div class="note" style="margin-top:.6rem">The lab starts automatically when you run a check or a PoC — you don't need to launch it yourself.</div>`}
+      <div class="btn-row" style="margin-top:.6rem">
+        ${l.launched?`<button class="btn" onclick="UI.teardownLab()" title="docker compose down: removes the containers, volumes, networks and images this lab used">Tear down (containers + images)</button>`:''}
+        ${state.pack?`<button class="btn" onclick="UI.useLabForValidation()">Validate check</button>
+        <button class="btn primary" onclick="UI.captureLogDiff()">Run check &amp; diff logs</button>`:'<span class="muted" style="font-size:.74rem;align-self:center">Generate a pack to diff logs</span>'}</div>
+      <div id="logdiff">${state.capture?this.logDiffBody(state.capture):''}</div>`;
   },
   async genLab(){
     const btn = document.getElementById("lab-gen");
@@ -298,25 +300,16 @@ const UI = {
     const version=(document.getElementById("lab-version")||{}).value||"";
     const product=(document.getElementById("lab-product")||{}).value||"";
     try { const r = await api.post("/api/lab/compose", {cve_id: state.selected, version: version.trim(), product: product.trim()});
-      state.lab = {...r, launched:false}; this.refreshLab(); toast(`Lab compose ready (${r.image||'image'}) — review it, then launch.`);
+      state.lab = {...r, launched:false}; this.refreshLab(); toast(`Lab compose ready (${r.image||'image'}) — it starts automatically when you run a check or PoC.`);
     } catch(e){ toast(e.message,"err"); } finally { if(btn){btn.disabled=false;btn.textContent="Build vulnerable lab";} }
-  },
-  async launchLab(){
-    const btn = document.getElementById("lab-launch");
-    if(btn){btn.disabled=true;btn.innerHTML='<span class="spinner w"></span>Pulling & starting (can take a while)…';}
-    const edited=(document.getElementById("lab-compose-edit")||{}).value;
-    if(edited&&edited.trim()) state.lab.compose=edited;
-    try { const r = await api.post("/api/lab/launch", {cve_id: state.selected, compose: state.lab.compose, ports: state.lab.ports});
-      state.lab = {...state.lab, ...r, launched:true}; this.rerenderDetail();
-      toast(r.ok?"Lab is up.":"Launch error — see output.", r.ok?"":"err");
-    } catch(e){ toast(e.message,"err"); if(btn){btn.disabled=false;btn.textContent="Launch (docker compose up)";} }
   },
   async teardownLab(){
     try { await api.post("/api/lab/teardown", {cve_id: state.selected, lab_id: state.lab.lab_id});
       state.lab.launched=false; this.rerenderDetail(); toast("Lab torn down.");
     } catch(e){ toast(e.message,"err"); }
   },
-  useLabForValidation(){
+  async useLabForValidation(){
+    if(!(await this.ensureLabUp())) return;
     const port = (state.lab.ports||[])[0];
     document.getElementById("pack-area")?.scrollIntoView({behavior:"smooth"});
     setTimeout(()=>{ const h=document.getElementById("v-host"), p=document.getElementById("v-port");
@@ -324,8 +317,26 @@ const UI = {
   },
   refreshLab(){ const b=document.getElementById("lab-body"); if(b&&state.lab) b.innerHTML=this.labBody(state.lab); },
   rerenderDetail(){ this.renderCveDetail(); if(state.pack) this.renderPack(false); },
+  // Make sure a lab is running — designing and launching one automatically if
+  // needed — so the user never has to click a separate "launch" button first.
+  async ensureLabUp(){
+    if(state.lab && state.lab.launched) return true;
+    try{
+      if(!state.lab || !state.lab.compose){ toast("Designing a lab for this CVE…"); await this.genLab(); }
+      if(!state.lab || !state.lab.compose){ toast("Could not prepare a lab — build one in the Lab card.","err"); return false; }
+      toast("Starting the lab — pulling images can take a while…");
+      const edited=(document.getElementById("lab-compose-edit")||{}).value;
+      if(edited&&edited.trim()) state.lab.compose=edited;
+      const r=await api.post("/api/lab/launch",{cve_id:state.selected,compose:state.lab.compose,ports:state.lab.ports});
+      state.lab={...state.lab,...r,launched:!!r.ok}; this.refreshLab();
+      if(!r.ok){ toast("Lab launch error — see the Lab card.","err"); return false; }
+      toast("Lab is up."); return true;
+    }catch(e){ toast(e.message,"err"); return false; }
+  },
 
   async captureLogDiff(){
+    if(!state.pack){ toast("Generate a pack first.","err"); return; }
+    if(!(await this.ensureLabUp())) return;
     const port=(state.lab.ports||[])[0];
     if(!port){ toast("No lab port.","err"); return; }
     toast("Capturing baseline, probing, diffing logs…");
@@ -344,7 +355,7 @@ const UI = {
         <button class="btn sm" onclick="UI.findPocs()">Find PoCs</button></div>
       <div class="sub">Choose a PoC for this CVE (from nomi-sec) or paste a git URL, then run it against your launched lab to produce real exploit telemetry.</div>
       <div class="note warn">Runs third-party, untrusted exploit code in a <b>disposable Docker sandbox</b> sharing only the lab container's network — never the host. Authorized own-lab use only; review the PoC first.</div>
-      ${!labUp?'<div class="note">Build &amp; launch a lab above to enable <b>Run</b>. You can still browse and prepare a PoC now.</div>':''}
+      ${!labUp?'<div class="note">Prepare a PoC, then hit <b>Run</b> — the lab is built and launched automatically if it isn\'t up yet.</div>':''}
       <div class="row" style="margin-top:.6rem"><div class="field" style="flex:3;margin:0"><input id="poc-url" placeholder="…or paste a PoC git URL"/></div>
         <div class="field" style="flex:0 0 auto;margin:0"><button class="btn" onclick="UI.preparePoc(document.getElementById('poc-url').value)">Prepare</button></div></div>
       <div id="poc-filter-wrap" style="margin-top:.6rem;${state.pocs&&state.pocs.length?'':'display:none'}">
@@ -404,11 +415,12 @@ const UI = {
       <label style="margin-top:.6rem">Send to the PoC's stdin — <span class="muted">optional</span>. For interactive PoCs that drop into a <code>$</code>/<code>&gt;</code> shell: one line per prompt, fed as if typed, then stdin closes (EOF). Leave empty for non-interactive PoCs.</label>
       <textarea id="poc-stdin" rows="3" spellcheck="false" placeholder="id&#10;uname -a&#10;whoami"></textarea>
       <label class="poc-trace" style="display:flex;align-items:center;gap:.45rem;margin-top:.5rem;font-size:.74rem;color:var(--dim);cursor:pointer">
-        <input type="checkbox" id="poc-trace" ${prep.language==='c'||prep.language==='python2'||prep.language==='python'?'':''} style="width:16px;height:16px;flex:0 0 auto"/>
-        Capture syscalls (auditd) — for host / kernel / container-escape vulns, so the Sigma rule can be tested on the exploit's real syscalls
+        <input type="checkbox" id="poc-autoclean" style="width:16px;height:16px;flex:0 0 auto"/>
+        Delete the cloned repo after the run finishes (clean up disk)
       </label>
-      <div class="btn-row" style="margin-top:.5rem"><button class="btn primary" id="poc-run" onclick="UI.runPoc()" ${(state.lab&&state.lab.launched)?'':'disabled title="Launch a lab first"'}>Run PoC against lab &amp; diff logs</button>
-        ${(state.lab&&state.lab.launched)?'':'<span class="muted" style="font-size:.72rem;align-self:center">launch a lab to run</span>'}</div>
+      <div class="btn-row" style="margin-top:.5rem">
+        <button class="btn primary" id="poc-run" onclick="UI.runPoc()">Run PoC against lab &amp; diff logs</button>
+        <button class="btn ghost danger" onclick="UI.cleanupPoc()" title="Delete this PoC's cloned repo from disk now">Remove PoC (delete clone)</button></div>
     </div>`;
   },
   // Tiny, dependency-free, XSS-safe Markdown → HTML for PoC READMEs.
@@ -504,19 +516,33 @@ const UI = {
     } catch(e){ const b=document.getElementById("poc-help"); if(b) b.textContent="Could not probe: "+e.message; }
   },
   async runPoc(){
-    if(!state.lab||!state.lab.launched){ toast("Build and launch a lab first (card above).","err"); return; }
-    const cmd=document.getElementById("poc-cmd").value.trim();
+    if(!state.pocPrep){ toast("Prepare a PoC first.","err"); return; }
+    const cmd=(document.getElementById("poc-cmd")||{}).value.trim();
     if(!cmd){ toast("Enter a run command.","err"); return; }
-    const trace=!!(document.getElementById("poc-trace")||{}).checked;
     const stdin=(document.getElementById("poc-stdin")||{}).value||"";
-    const btn=document.getElementById("poc-run");
-    btn.disabled=true; btn.innerHTML='<span class="spinner w"></span>Running PoC in sandbox…';
+    const autoclean=!!(document.getElementById("poc-autoclean")||{}).checked;
+    const poc_id=state.pocPrep.poc_id;
+    const setBtn=(html,dis)=>{ const b=document.getElementById("poc-run"); if(b){ b.disabled=dis; b.innerHTML=html; } };
+    setBtn('<span class="spinner w"></span>Preparing lab…',true);
+    if(!(await this.ensureLabUp())){ setBtn("Run PoC against lab &amp; diff logs",false); return; }
+    setBtn('<span class="spinner w"></span>Running PoC in sandbox…',true);
     try {
-      const r=await api.post("/api/poc/run",{cve_id:state.selected,lab_id:state.lab.lab_id,poc_id:state.pocPrep.poc_id,run_id:(state.pack&&state.pack.run_id)||"",command:cmd,trace,stdin});
+      const r=await api.post("/api/poc/run",{cve_id:state.selected,lab_id:state.lab.lab_id,poc_id,run_id:(state.pack&&state.pack.run_id)||"",command:cmd,trace:false,stdin});
       state.capture=r; this.refreshLab();
       document.getElementById("logdiff")?.scrollIntoView({behavior:"smooth"});
       toast("PoC finished — see the log diff.");
-    } catch(e){ toast(e.message,"err"); btn.disabled=false; btn.textContent="Run PoC against lab & diff logs"; }
+      if(autoclean) await this.cleanupPoc(true);
+    } catch(e){ toast(e.message,"err"); setBtn("Run PoC against lab &amp; diff logs",false); }
+  },
+  async cleanupPoc(silent){
+    if(!state.pocPrep) return;
+    try{
+      const r=await api.post("/api/poc/cleanup",{cve_id:state.selected,poc_id:state.pocPrep.poc_id});
+      state.pocPrep=null;
+      const el=document.getElementById("poc-prep"); if(el) el.innerHTML='';
+      if(!silent) toast(r.removed?"PoC clone removed.":"Nothing to remove.");
+      else toast("Cleaned up the PoC clone.");
+    }catch(e){ toast(e.message,"err"); }
   },
 
   logDiffBody(cap){
@@ -758,7 +784,7 @@ const UI = {
     const t=this.labTarget();
     const note = t.port
       ? `<div class="note">Target filled from your lab: <b style="font-family:var(--mono)">127.0.0.1:${esc(t.port)}</b>${t.live?' (running)':' — make sure it is launched (lab card above)'}.</div>`
-      : `<div class="note warn">Build &amp; launch a lab above and its host/port fill in here automatically. (A manual loopback/private target also works.)</div>`;
+      : `<div class="note warn">Click <b>Validate check</b> on the lab card and its host/port fill in here automatically (the lab starts automatically if needed). A manual loopback/private target also works.</div>`;
     return `<div class="card"><h3>Validate the discovery check</h3>
       <div class="sub">Runs the non-intrusive check against the vulnerable lab server — host &amp; port are filled in for you.</div>
       ${note}
@@ -768,7 +794,12 @@ const UI = {
         <div class="field" style="flex:0 0 auto;display:flex;align-items:flex-end"><button class="btn primary" id="v-btn" onclick="UI.validate()">Run check &amp; show result</button></div>
       </div>
       <div id="val-results">${vals.map(v=>this.renderValidation(v)).join("")}</div>
-      <div class="btn-row" style="margin-top:1rem"><button class="btn" onclick="UI.regen()">Regenerate with feedback</button></div></div>`;
+      <div style="margin-top:1rem;border-top:1px solid var(--border);padding-top:.8rem">
+        <label style="font-size:.74rem;font-weight:700">Regenerate the pack with feedback</label>
+        <div class="sub" style="font-size:.72rem;margin:.15rem 0 .45rem">Tell the model what to fix — what the check got wrong, the real banner/version, a field it missed. Leave blank for a fresh attempt.</div>
+        <textarea id="regen-fb" rows="3" spellcheck="false" placeholder="e.g. the check keyed on a banner this version doesn't emit — use the X-Powered-By header instead">${esc(state.regenFb||'')}</textarea>
+        <div class="btn-row" style="margin-top:.5rem"><button class="btn primary" id="regen-btn" onclick="UI.regen()">Regenerate pack</button></div>
+      </div></div>`;
   },
   renderValidation(v){
     const r=v.result||{}; const verdict=r.verdict||null;
@@ -793,7 +824,13 @@ const UI = {
       this.renderPack(); toast("Check complete.");
     } catch(e){ toast(e.message,"err"); btn.disabled=false; btn.textContent="Run check"; }
   },
-  async regen(){ const fb=prompt("Feedback for the next generation (what the check got wrong, the real banner, etc.) — blank for a fresh attempt:"); if(fb===null)return; await this.generate(fb); },
+  async regen(){
+    const el=document.getElementById("regen-fb"); const fb=el?el.value.trim():"";
+    state.regenFb=fb;
+    const b=document.getElementById("regen-btn"); if(b){ b.disabled=true; b.innerHTML='<span class="spinner w"></span>Regenerating…'; }
+    try{ await this.generate(fb); state.regenFb=""; }
+    finally{ const b2=document.getElementById("regen-btn"); if(b2){ b2.disabled=false; b2.textContent="Regenerate pack"; } }
+  },
   copy(b){ navigator.clipboard.writeText(b.getAttribute("data-code")||"").then(()=>toast("Copied.")); },
 
   // ── AI assistant ────────────────────────────────────────────────────────

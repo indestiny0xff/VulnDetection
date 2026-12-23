@@ -308,6 +308,26 @@ async def prepare(cve_id: str, repo_url: str) -> dict[str, Any]:
     }
 
 
+def cleanup(cve_id: str, poc_id: str = "") -> dict[str, Any]:
+    """Delete a prepared PoC's cloned repo (and its isolated dir) to free disk.
+    With no poc_id, removes every prepared PoC for the CVE. Returns how many
+    clones were removed. Running Docker sandboxes are disposable and already
+    torn down after each run, so this only touches the on-disk clone."""
+    base = _root() / "poc" / _safe_id(cve_id)
+    removed = 0
+    if poc_id:
+        d = _poc_dir(cve_id, poc_id)
+        if d.is_dir():
+            shutil.rmtree(d, ignore_errors=True)
+            removed = 1
+    elif base.is_dir():
+        for d in base.iterdir():
+            if d.is_dir():
+                shutil.rmtree(d, ignore_errors=True)
+                removed += 1
+    return {"removed": removed}
+
+
 def _repo_file(cve_id: str, poc_id: str, path: str):
     """Resolve a path inside the PoC clone, refusing anything that escapes it."""
     repo = (_poc_dir(cve_id, poc_id) / "repo").resolve()

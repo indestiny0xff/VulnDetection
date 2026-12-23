@@ -32,6 +32,7 @@ from ..models import (
     LabLaunchIn,
     LogDiffIn,
     NvdIn,
+    PocCleanupIn,
     PocFileIn,
     PocHelpIn,
     PocPrepareIn,
@@ -529,6 +530,15 @@ async def poc_file(body: PocFileIn):
         return poc.read_file(body.cve_id, body.poc_id, body.path)
     except LLMError as exc:
         raise HTTPException(400, str(exc))
+
+
+@router.post("/poc/cleanup")
+async def poc_cleanup(body: PocCleanupIn):
+    """Delete a prepared PoC's cloned repo (or all clones for the CVE)."""
+    res = poc.cleanup(body.cve_id, body.poc_id)
+    audit.record("poc.cleanup", cve_id=body.cve_id, poc_id=body.poc_id or "all",
+                 removed=res.get("removed", 0))
+    return res
 
 
 @router.post("/poc/save")

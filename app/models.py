@@ -126,6 +126,11 @@ class PocReadmeIn(BaseModel):
     repo_url: str
 
 
+class PocCleanupIn(BaseModel):
+    cve_id: str
+    poc_id: str = ""  # empty = remove every prepared PoC clone for the CVE
+
+
 class GenerateSectionIn(BaseModel):
     cve_id: str
     section: str
