@@ -65,11 +65,11 @@ async function loadLocalForms() {
     const p = await window.dc.request("prefs:get");
     $("pref-docker").checked = p.dockerEnabled !== false;
     $("pref-poc").checked = p.pocEnabled !== false;
+    if (p.port) $("cfg-port").value = p.port;
   } catch {}
   try {
-    const s = await window.dc.request("startup:get");
-    $("pref-startup").checked = !!s.enabled;
-    $("pref-startup").disabled = !s.supported;
+    const s = await window.dc.request("launcher:state");
+    if (s.port) $("cfg-port").placeholder = String(s.port);
   } catch {}
 }
 
@@ -105,10 +105,15 @@ window.addEventListener("DOMContentLoaded", async () => {
     toast(serverUp ? "Saved and applied." : "Saved — takes effect when you start the server.");
   }, "Saving…");
 
-  $("pref-startup").onchange = async () => {
-    try { const s = await window.dc.request("startup:set", { enabled: $("pref-startup").checked }); $("pref-startup").checked = !!s.enabled; toast($("pref-startup").checked ? "Will start at sign-in." : "Won't start at sign-in."); }
-    catch (e) { toast(e.message, "err"); }
-  };
+  $("btn-save-port").onclick = () => run("btn-save-port", async () => {
+    const raw = $("cfg-port").value.trim();
+    const port = raw ? Number(raw) : undefined;
+    if (raw && !(Number.isInteger(port) && port >= 1 && port <= 65535)) { toast("Enter a port between 1 and 65535.", "err"); return; }
+    const wasUp = serverUp;
+    await window.dc.request("prefs:set", { port });
+    if (wasUp) { await window.dc.request("server:restart"); toast("Port saved — server restarted on " + (port || 8700) + "."); }
+    else toast("Port saved — takes effect when you start the server.");
+  }, "Saving…");
 
   await loadLocalForms();
 

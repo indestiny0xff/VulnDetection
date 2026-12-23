@@ -6,7 +6,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 const REQUESTS = [
   "launcher:state",
-  "server:start", "server:stop", "server:open", "server:status",
+  "server:start", "server:stop", "server:restart", "server:open", "server:status",
   "kev:update", "nvd:refresh-all", "config:get", "config:set", "prefs:get", "prefs:set",
   "startup:get", "startup:set", "llm:get", "llm:set",
   "app:openExternal",

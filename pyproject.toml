@@ -1,6 +1,6 @@
 [project]
 name = "vuln-detection"
-version = "1.0.2"
+version = "1.0.3"
 description = "LLM-assisted detection engineering: turn a CVE into Sigma/Suricata rules, hunting queries, a safe (non-intrusive) discovery check and mitigations, validated against a lab instance you control."
 readme = "README.md"
 license = "MIT"

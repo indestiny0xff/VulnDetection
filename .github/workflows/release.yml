@@ -1,8 +1,12 @@
 name: Release
 
 # On a version tag: publish the server image to GitHub Container Registry and
-# build the desktop installers (Windows .exe, Linux .deb, macOS .dmg), then
+# build the desktop installers (Windows .exe, Linux .deb, macOS .zip), then
 # attach the installers and the uninstall scripts to the GitHub release.
+#
+# macOS ships a .zip of the .app (not a .dmg): dmg creation on the headless
+# macos-latest runner drives hdiutil/Finder AppleScript, which hangs there; a
+# zip is built without either and never stalls the job.
 #
 #   1. set the same version in pyproject.toml and desktop/package.json
 #   2. git tag v0.1.0 && git push origin v0.1.0
@@ -73,7 +77,8 @@ jobs:
         include:
           - { os: windows-latest, name: Windows, files: "desktop/dist/*.exe" }
           - { os: ubuntu-latest, name: Linux, files: "desktop/dist/*.deb" }
-          - { os: macos-latest, name: macOS, files: "desktop/dist/*.dmg" }
+          - { os: macos-latest, name: macOS, files: "desktop/dist/*.zip" }
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: desktop

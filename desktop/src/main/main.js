@@ -12,8 +12,15 @@ const path = require("node:path");
 const fs = require("node:fs");
 
 const HOST = "127.0.0.1";
-const PORT = Number(process.env.DETECT_PORT || 8700);
-const BASE = `http://${HOST}:${PORT}`;
+// The port is user-configurable from the launcher (saved in launcher.json), so
+// it is resolved dynamically rather than fixed at load. Env still wins as a
+// one-off override; otherwise the saved preference, otherwise 8700.
+function getPort() {
+  const p = Number((readPrefs() || {}).port);
+  if (Number.isInteger(p) && p >= 1 && p <= 65535) return p;
+  return Number(process.env.DETECT_PORT) || 8700;
+}
+function base() { return `http://${HOST}:${getPort()}`; }
 
 let serverProc = null;
 let launcher = null;
@@ -128,7 +135,7 @@ function httpJson(method, pathname, payload) {
   return new Promise((resolve, reject) => {
     const data = payload ? JSON.stringify(payload) : null;
     const req = http.request(
-      BASE + pathname,
+      base() + pathname,
       { method, timeout: 70000, headers: data ? { "Content-Type": "application/json", "Content-Length": Buffer.byteLength(data) } : {} },
       (res) => {
         let body = "";
@@ -149,7 +156,7 @@ function httpJson(method, pathname, payload) {
 }
 
 async function serverUp() {
-  try { return (await httpGet(`${BASE}/api/health`, 1200)).status < 500; } catch { return false; }
+  try { return (await httpGet(`${base()}/api/health`, 1200)).status < 500; } catch { return false; }
 }
 
 async function waitForServer(tries) {
@@ -210,6 +217,10 @@ function readPrefs() {
 }
 function writePrefs(values) {
   const cur = { ...readPrefs(), ...values };
+  if ("port" in cur) {
+    const p = Number(cur.port);
+    if (Number.isInteger(p) && p >= 1 && p <= 65535) cur.port = p; else delete cur.port;
+  }
   fs.mkdirSync(app.getPath("userData"), { recursive: true });
   fs.writeFileSync(prefsFile(), JSON.stringify(cur, null, 2));
   return cur;
@@ -263,13 +274,14 @@ async function launchServer() {
   const dir = serverDir();
   const py = await resolvePython(dir);
   const prefs = readPrefs();
+  const port = getPort();
   const env = {
     ...process.env, ...(isPackaged() ? packagedEnv() : {}),
-    DETECT_HOST: HOST, DETECT_PORT: String(PORT),
+    DETECT_HOST: HOST, DETECT_PORT: String(port),
     DETECT_DOCKER_ENABLED: prefs.dockerEnabled ? "true" : "false",
     DETECT_POC_ENABLED: prefs.pocEnabled ? "true" : "false",
   };
-  const proc = spawn(py, ["-m", "uvicorn", "app.main:app", "--host", HOST, "--port", String(PORT)], {
+  const proc = spawn(py, ["-m", "uvicorn", "app.main:app", "--host", HOST, "--port", String(port)], {
     cwd: dir, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true,
   });
   proc.on("error", (e) => { pushLog(`[could not start the server: ${e.message}]`); if (serverProc === proc) serverProc = null; });
@@ -323,19 +335,20 @@ function openApp() {
   appWin.setMenuBarVisibility(false);
   // window.open / target=_blank: app pages stay in-window, the internet opens
   // in the system browser (never inside the app).
+  const origin = base();
   appWin.webContents.setWindowOpenHandler(({ url }) => {
-    if (url.startsWith(BASE)) { appWin.loadURL(url); return { action: "deny" }; }
+    if (url.startsWith(origin)) { appWin.loadURL(url); return { action: "deny" }; }
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
     return { action: "deny" };
   });
   // Direct navigations (clicking an <a>): keep same-origin inside the window;
-  // send any external link to the system browser so the app never leaves BASE.
+  // send any external link to the system browser so the app never leaves the app.
   appWin.webContents.on("will-navigate", (event, url) => {
-    if (url.startsWith(BASE)) return; // in-app page (home, KEV, Logs, Docs, API)
+    if (url.startsWith(origin)) return; // in-app page (home, KEV, Logs, Docs, API)
     event.preventDefault();
     if (/^https?:\/\//.test(url)) shell.openExternal(url);
   });
-  appWin.loadURL(BASE);
+  appWin.loadURL(origin);
   appWin.on("closed", () => { appWin = null; });
 }
 
@@ -355,7 +368,7 @@ function handle(channel, fn) {
 
 function registerBridge() {
   handle("launcher:state", async () => ({
-    version: app.getVersion(), platform: process.platform, base: BASE, port: PORT,
+    version: app.getVersion(), platform: process.platform, base: base(), port: getPort(),
     serverUp: await serverUp(), logs: logTail.slice(-120),
   }));
   handle("server:status", async () => {
@@ -372,6 +385,15 @@ function registerBridge() {
     return true;
   });
   handle("server:stop", async () => { stopServer(); send("server:changed"); return true; });
+  handle("server:restart", async () => {
+    stopServer();
+    await new Promise((r) => setTimeout(r, 600));  // let the old port free up
+    await startServer();
+    const ok = await waitForServer(60);
+    send("server:changed");
+    if (!ok) throw new Error("The server did not come back up. See the log below.");
+    return true;
+  });
   handle("server:open", async () => {
     if (!(await serverUp())) throw new Error("Start the server first.");
     openApp();
