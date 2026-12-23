@@ -28,6 +28,7 @@ const UI = {
     catch { this.setLlmPill(false); }
     try { state.providers = (await api.get("/api/providers")).providers; } catch {}
     this.syncModeIcon(); this.markAccent();
+    this.initDrawerResize();
     await this.loadCves();
     this.loadDashboard();
     const qp = new URLSearchParams(location.search).get("cve");
@@ -807,6 +808,20 @@ const UI = {
     document.getElementById("ai-input").focus();
   },
   closeAssistant(){ document.getElementById("ai-drawer").classList.remove("show"); document.getElementById("ai-scrim").classList.remove("show"); },
+  initDrawerResize(){
+    const d=document.getElementById("ai-drawer"), h=document.getElementById("ai-resize");
+    if(!d||!h) return;
+    const maxW=()=>Math.round(window.innerWidth*0.95), minW=360;
+    const saved=parseInt(localStorage.getItem("ai-drawer-w")||"",10);
+    if(saved) d.style.width=Math.max(minW,Math.min(saved,maxW()))+"px";
+    let dragging=false;
+    const onMove=(e)=>{ if(!dragging) return; const w=Math.max(minW,Math.min(Math.round(window.innerWidth-e.clientX),maxW())); d.style.width=w+"px"; };
+    const onUp=()=>{ if(!dragging) return; dragging=false; h.classList.remove("drag"); document.body.style.userSelect="";
+      localStorage.setItem("ai-drawer-w",String(parseInt(d.style.width,10)||440));
+      document.removeEventListener("mousemove",onMove); document.removeEventListener("mouseup",onUp); };
+    h.addEventListener("mousedown",(e)=>{ dragging=true; h.classList.add("drag"); document.body.style.userSelect="none"; e.preventDefault();
+      document.addEventListener("mousemove",onMove); document.addEventListener("mouseup",onUp); });
+  },
   async loadAgents(){
     if(!state.agents){
       try{ const r=await api.get("/api/assistant/agents"); state.agents=r.agents||[]; }
