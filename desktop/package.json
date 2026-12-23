@@ -1,7 +1,7 @@
 {
   "name": "vuln-detection-desktop",
   "productName": "VulnDetection",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Desktop app for VulnDetection: runs the local server and opens the UI.",
   "homepage": "https://github.com/indestiny0xff/VulnDetection",
   "license": "MIT",
@@ -54,7 +54,7 @@
       "icon": "build/icons"
     },
     "mac": {
-      "target": [{ "target": "zip", "arch": ["x64", "arm64"] }],
+      "target": [{ "target": "dmg", "arch": ["x64", "arm64"] }],
       "category": "public.app-category.developer-tools",
       "icon": "build/icon.png",
       "identity": null
