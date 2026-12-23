@@ -122,7 +122,11 @@ const UI = {
   },
   applyName(name){
     document.title = name;
-    const b=document.querySelector(".brand span"); if(b) b.innerHTML=`<b>${esc(name)}</b>`;
+    const b=document.querySelector(".brand span"); if(!b) return;
+    // Two-tone wordmark: split at the camelCase boundary (VulnDetection ->
+    // "Vuln" + "Detection"), matching the static pages. Single-word names render whole.
+    const m = String(name).match(/^([A-Za-z][a-z0-9]*)([A-Z].*)$/);
+    b.innerHTML = (m && m[2]) ? `<b>${esc(m[1])}</b><b class="b2">${esc(m[2])}</b>` : `<b>${esc(name)}</b>`;
   },
 
   goHome(){ state.selected=null; state.pack=null; state.lab=null; state.capture=null; this.renderHome(); this.closeSidebar(); },

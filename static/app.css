@@ -57,7 +57,7 @@ button{font-family:inherit;cursor:pointer;color:inherit}
   background:var(--surf);position:sticky;top:0;z-index:40;backdrop-filter:blur(8px)}
 .brand{display:flex;align-items:center;gap:.55rem;font-weight:800;letter-spacing:-.02em;font-size:1.02rem}
 .brand img{width:26px;height:26px}
-.brand b{font-weight:800}
+.brand b{font-weight:800;color:var(--muted)}
 .brand .b2{color:var(--accent)}
 .tagline{color:var(--muted);font-size:.72rem;font-weight:600;white-space:nowrap}
 .spacer{flex:1}
