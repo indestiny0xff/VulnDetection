@@ -7,7 +7,7 @@
   <meta name="theme-color" content="#000000"/>
   <link rel="icon" type="image/svg+xml" href="/favicon.svg"/>
   <link rel="stylesheet" href="/static/app.css"/>
-  <script>(function(){try{if(localStorage.getItem("dc-mode")==="light")document.documentElement.setAttribute("data-theme","light");}catch(e){}})();</script>
+  <script>(function(){try{if(localStorage.getItem("dc-mode")==="light")document.documentElement.setAttribute("data-theme","light");var a=localStorage.getItem("dc-accent")||"black";document.documentElement.setAttribute("data-accent",a);}catch(e){}})();</script>
   <style>
     .doc-wrap{max-width:860px;margin:0 auto;padding:1.6rem 1.2rem 5rem}
     .doc-wrap h1{font-size:1.7rem;font-weight:800;letter-spacing:-.02em;margin-bottom:.3rem}
@@ -49,12 +49,30 @@
     <h2>The workflow — generate, then test it</h2>
     <div class="step"><div class="n">1</div><div class="b"><b>Configure the LLM.</b> Open <b>Settings</b> (gear icon), pick a provider (Anthropic Claude by default), paste your API key and save. The key is encrypted at rest and never returned by the API.</div></div>
     <div class="step"><div class="n">2</div><div class="b"><b>Pick or add a CVE.</b> Choose one from the catalogue or the <b>CISA KEV</b> page, or add a CVE id — the title, description, CVSS and affected versions fill in automatically from NVD.</div></div>
-    <div class="step"><div class="n">3</div><div class="b"><b>Generate the detection pack.</b> The model returns Sigma, Suricata, hunting queries (KQL/SPL/Elastic), event-log guidance, mitigations and a non-intrusive discovery check (saved under <code>data/packs/</code>). <b>Treat this as a hypothesis</b> — the next steps test it.</div></div>
+    <div class="step"><div class="n">3</div><div class="b"><b>Generate the detection pack.</b> The model returns Sigma, Suricata, Falco, hunting queries (KQL/SPL/Elastic), event-log guidance, mitigations and a non-intrusive discovery check (saved in the app database). Rules aim for <b>precise, low-false-positive</b> matches — keyed on invariant exploit indicators, not broad strings that would flood a SOC. <b>Treat this as a hypothesis</b> — the next steps test it.</div></div>
     <div class="step"><div class="n">4</div><div class="b"><b>Build &amp; launch the real vulnerable app.</b> In <b>Lab instance</b>, build a version-pinned <code>docker-compose.yml</code> (defaults to the latest known vulnerable version), review it, then <b>Launch</b> — ports forced to loopback. This is the live target you test against.</div></div>
     <div class="step"><div class="n">5</div><div class="b"><b>Run a real PoC against the lab.</b> Pick a PoC from <b>nomi-sec</b> or paste a git URL; it runs in a sandbox against the lab and produces <b>genuine exploitation telemetry</b>. The sandbox image matches the PoC &mdash; <b>Python 3</b> by default, <b>Python 2</b> for legacy PoCs, or the <b>gcc</b> toolchain when the command compiles, so <b>C/C++ PoCs compile and run too</b> (Prepare suggests a compile-then-run command). The usage is auto-probed so you know what command to give; you can run several commands.</div></div>
     <div class="step"><div class="n">6</div><div class="b"><b>Capture the log diff.</b> VulnDetection snapshots the lab's logs before and after, so you get the <b>exact new log lines</b> the exploit (or the discovery probe) produced — concrete evidence, not a guess.</div></div>
     <div class="step"><div class="n">7</div><div class="b"><b>Test the generated artifacts against reality.</b> Does the generated <b>Sigma / Suricata rule actually match</b> those real log lines? Does the <b>discovery check detect</b> the running vulnerable server (host:port is filled in for you)? The AI interpretation is grounded in the captured lines and <b>flags gaps</b> — e.g. a rule that would not fire on the real event.</div></div>
     <div class="step"><div class="n">8</div><div class="b"><b>Refine.</b> Feed what the test showed back with <b>Regenerate with feedback</b> (or a single element), or open the <b>AI assistant</b>, and re-test until the rule and the check prove themselves against the lab.</div></div>
+
+    <h2>Detection engines — how each rule is tested</h2>
+    <p>Every generated rule is proven against the <b>real captured telemetry</b>, each by its own engine. None of them need a manual install:</p>
+    <ul>
+      <li><b>Sigma</b> — evaluated by <b>pySigma, in pure Python, in-process</b>. Always available: no Docker, no engine binary, works offline.</li>
+      <li><b>Suricata</b> — loaded into the real <code>suricata</code> engine and replayed on the attack's pcap. Uses a host binary if present, otherwise the official engine image <b>on demand in Docker</b>.</li>
+      <li><b>Falco</b> — validated/loaded by the real <code>falco</code> engine, host binary or Docker image on demand.</li>
+    </ul>
+    <p>So "Docker &amp; engine" means Docker is used both for the labs/PoC sandbox and to run Suricata/Falco when they are not on the PATH — Sigma needs neither.</p>
+
+    <h2>AI troubleshoot</h2>
+    <p>When an element of the pack fails its test (a Sigma rule that doesn't fire, a check that misses the lab), use <b>🛠 AI troubleshoot</b> next to the element. It feeds the model the failing rule, the engine's error and the real telemetry, then rewrites just that element and re-saves the pack — so you fix the one thing that failed instead of regenerating everything.</p>
+
+    <h2>Captured telemetry &amp; log diffs</h2>
+    <p>Each PoC run and discovery check is saved as a <b>capture</b> of the exact new log lines the target emitted. The <b>Captured telemetry (log diffs)</b> card on the CVE page lists every capture (action, time, new-line count, log sources, pcap, verdict) and <b>View diff</b> opens the full diff inline — so your evidence persists across reloads, not just for the run you just did. From a diff you can <b>interpret it with AI</b> or <b>build a detection pack grounded in that attack</b>. Any capture can be deleted.</p>
+
+    <h2>Log-file reference</h2>
+    <p>Many apps log to a <b>file</b> inside the container, not to stdout. The log diff reads those files too: it looks up the product's log paths in the <b>Log-file reference</b> page, reads them inside the lab container (<code>docker exec</code>) and diffs them alongside stdout. If a product isn't covered yet, the model <b>guesses the log paths</b> and the guess is saved to the Log-file reference — so the page fills in as you work and you can see exactly which files were checked.</p>
 
     <h2>NVD enrichment</h2>
     <p>VulnDetection pulls from the <b>NVD API 2.0</b>. For any real CVE id it shows the CVSS score, CWE, references and the affected version ranges per product, including the <b>latest known vulnerable version</b> (the highest version the data marks affected for the primary product).</p>
@@ -77,6 +95,24 @@
 
     <h2>Docker labs</h2>
     <p>Labs default to the latest known vulnerable version unless you specify one. They bind to <code>127.0.0.1</code> only and can be torn down from the UI. They require Docker + Docker Compose on the host. Review the generated compose before launching.</p>
+
+    <h2>Managing the catalogue</h2>
+    <p>A fresh install starts with an <b>empty catalogue</b> — you add what you work on. Add a CVE by id (auto-filled from NVD), or pick one from the <b>CISA KEV</b> page. From the dashboard you can <b>Update KEV catalogue</b> (fetch the latest CISA feed) and <b>Refresh NVD for all catalogue CVEs</b> (re-enrich every CVE). Everything is removable: delete a CVE (and all its data) with the × on its card, and delete individual packs or captures from the CVE page. Every generated value can be <b>re-run to regenerate it, or deleted</b>.</p>
+
+    <h2>Storage — one database</h2>
+    <p>Everything the app produces lives in a single <b>SQLite database</b> at <code>data/app.db</code>: the CVE catalogue, NVD enrichment, the KEV catalogue, detection packs (every version), telemetry captures, validations, the Log-file reference, and a <b>log of every AI call</b> (use-case, CVE, model, tokens, duration). Editing a pack — AI troubleshoot, regenerating one element, grounding it on telemetry, or a manual edit — is written back to the database; a full regenerate keeps the previous version. Only two kinds of artifact stay on disk because Docker and the check runner read them as files: a pack's <code>check.py</code> and each lab's <code>docker-compose.yml</code>.</p>
+
+    <h2>Appearance</h2>
+    <p>Use the <b>Theme</b> control (top bar) to switch between <b>dark and light</b> and to pick an <b>accent colour</b> (black/monochrome, purple, red, blue or green). Your choice is saved in the browser and applied consistently across every page — the catalogue, KEV, Log-file reference, Docs, API and Walkthrough.</p>
+
+    <h2>Pages</h2>
+    <ul>
+      <li><b>Catalogue</b> — your CVEs; click one to generate and test its detection pack.</li>
+      <li><b>CISA KEV</b> — the known-exploited catalogue; the priority queue for what to cover first.</li>
+      <li><b>Log-file reference</b> — where each product writes its logs (curated + AI-filled); used by the log diff.</li>
+      <li><b>Walkthrough</b> — one real CVE through every feature, with screenshots.</li>
+      <li><b>Docs</b> — this page. <b>API</b> — the REST endpoints.</li>
+    </ul>
 
     <h2>Running &amp; configuration</h2>
     <p>Start the server with <code>./run.sh</code> (default <code>http://127.0.0.1:8700</code>). Set <code>DETECT_HOST=0.0.0.0</code> to reach it over your LAN/Tailscale. All settings use the <code>DETECT_</code> env prefix — see <code>.env.example</code>. Pin <code>DETECT_SECRET</code> so saved keys survive restarts.</p>
