@@ -189,6 +189,9 @@ ul.clean li::before{content:"";position:absolute;left:.3rem;top:.95rem;width:5px
 .drawer-body{flex:1;overflow:auto;padding:1rem 1.1rem;display:flex;flex-direction:column;gap:.8rem}
 .drawer-foot{border-top:1px solid var(--border);padding:.8rem 1rem;display:flex;gap:.5rem}
 .msg{padding:.6rem .8rem;border-radius:12px;font-size:.82rem;max-width:92%;white-space:pre-wrap;line-height:1.5}
+.msg-actions{display:flex;gap:.35rem;margin-top:.5rem;opacity:.7;transition:opacity .12s}
+.msg.ai:hover .msg-actions{opacity:1}
+.msg-actions .btn{font-size:.68rem;padding:.2rem .5rem}
 .msg.user{align-self:flex-end;background:var(--accent);color:var(--on-accent);border-bottom-right-radius:3px}
 .msg.ai{align-self:flex-start;background:var(--surf3);border:1px solid var(--border);border-bottom-left-radius:3px}
 .msg.sys{align-self:center;color:var(--muted);font-size:.74rem;background:none}

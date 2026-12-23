@@ -828,8 +828,24 @@ const UI = {
   renderChat(extra){
     const body=document.getElementById("ai-body");
     const msgs=[...(extra||[]), ...state.chat];
-    body.innerHTML=msgs.map(m=>`<div class="msg ${m.role==='user'?'user':m.role==='sys'?'sys':'ai'}">${this.mdlite(m.content)}</div>`).join("");
+    body.innerHTML=msgs.map(m=>{
+      const cls=m.role==='user'?'user':m.role==='sys'?'sys':'ai';
+      const isReply=m.role==='assistant'&&m.content&&m.content!=='…';
+      const actions=isReply?`<div class="msg-actions">
+        <button class="btn sm ghost" onclick="UI.copy(this)" data-code="${esc(m.content)}">Copy</button>
+        <button class="btn sm ghost" onclick="UI.downloadMd(this)" data-code="${esc(m.content)}">Download .md</button></div>`:'';
+      return `<div class="msg ${cls}">${this.mdlite(m.content)}${actions}</div>`;
+    }).join("");
     body.scrollTop=body.scrollHeight;
+  },
+  downloadMd(b){
+    const md=b.getAttribute("data-code")||"";
+    const stamp=new Date().toISOString().slice(0,19).replace(/[:T]/g,"-");
+    const name=`vulndetection-${state.selected||"chat"}-${stamp}.md`;
+    const url=URL.createObjectURL(new Blob([md],{type:"text/markdown"}));
+    const a=document.createElement("a"); a.href=url; a.download=name;
+    document.body.appendChild(a); a.click(); a.remove(); URL.revokeObjectURL(url);
+    toast("Downloaded "+name);
   },
   mdlite(t){ // minimal: escape, then render ``` code fences ```
     const parts=String(t).split(/```/);
