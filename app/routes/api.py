@@ -12,7 +12,7 @@ import shutil
 from .. import appconfig, audit, kev, lab, llm_log, logmap, nvd, poc, store
 from ..config import settings
 from ..llm import config as llm_config
-from ..llm.assistant import chat as assistant_chat
+from ..llm.assistant import chat as assistant_chat, list_agents
 from ..llm.base import LLMError
 from ..llm.generate import generate_pack, generate_section
 from ..llm.providers import catalogue
@@ -222,6 +222,12 @@ async def refresh_all_nvd():
 # ── AI assistant (manual chat) ──────────────────────────────────────────────
 
 
+@router.get("/assistant/agents")
+def assistant_agents():
+    """Roster of selectable chat agents for the in-CVE picker."""
+    return {"agents": list_agents()}
+
+
 @router.post("/assistant")
 async def assistant(body: AssistantIn):
     cfg = llm_config.resolve()
@@ -234,11 +240,11 @@ async def assistant(body: AssistantIn):
     pack = store.get_pack(body.cve_id, body.run_id) if (body.cve_id and body.run_id) else None
     try:
         reply = await assistant_chat(
-            cfg, [m.model_dump() for m in body.messages], cve, pack
+            cfg, [m.model_dump() for m in body.messages], cve, pack, agent=body.agent
         )
     except LLMError as exc:
         raise HTTPException(502, str(exc))
-    audit.record("assistant.chat", cve_id=body.cve_id or None)
+    audit.record("assistant.chat", cve_id=body.cve_id or None, agent=body.agent)
     return {"reply": reply}
 
 

@@ -16,6 +16,8 @@ const state = {
   pocs: null,           // nomi-sec search results
   pocPrep: null,        // prepared PoC (cloned)
   chat: [],             // assistant history
+  agent: "general",     // selected chat agent
+  agents: null,         // roster (loaded once)
   dash: null,           // dashboard status
   homeQ: "",            // home filter query
 };
@@ -677,7 +679,7 @@ const UI = {
     return `<div class="prove"><div class="prove-h">
         <div><b>Prove it — don't trust it</b><div class="sub">${esc(desc)}.</div></div>
         <div class="btn-row">
-          <button class="btn sm" id="ts-${kind}" onclick="UI.troubleshoot('${kind}')" title="Hand the failing rule and the engine's error output to the model and apply its fix">🛠 AI troubleshoot</button>
+          <button class="btn sm" id="ts-${kind}" onclick="UI.troubleshoot('${kind}')" title="Hand the failing rule and the engine's error output to the model and apply its fix">AI troubleshoot</button>
           <button class="btn sm primary" onclick="UI.testRule('${kind}')" ${(!needsCap||hasCap)?"":"disabled"}>${label}</button>
         </div>
       </div>
@@ -694,7 +696,7 @@ const UI = {
       const rec=await api.post("/api/pack/troubleshoot",{cve_id:state.selected,run_id:state.pack.run_id,section:kind,error:err,capture_id:(state.capture||{}).capture_id||""});
       state.pack=rec; this.renderPack(false);
       toast(`AI updated the ${kind} rule — re-run Prove it to confirm the fix.`);
-    }catch(e){ toast(e.message,"err"); if(btn){ btn.disabled=false; btn.innerHTML="🛠 AI troubleshoot"; } }
+    }catch(e){ toast(e.message,"err"); if(btn){ btn.disabled=false; btn.innerHTML="AI troubleshoot"; } }
   },
   async testRule(kind){
     const box=document.getElementById("prove-"+kind); if(!box) return;
@@ -794,13 +796,35 @@ const UI = {
   copy(b){ navigator.clipboard.writeText(b.getAttribute("data-code")||"").then(()=>toast("Copied.")); },
 
   // ── AI assistant ────────────────────────────────────────────────────────
-  openAssistant(){
+  async openAssistant(){
     document.getElementById("ai-drawer").classList.add("show");
     document.getElementById("ai-scrim").classList.add("show");
-    if(!state.chat.length) this.renderChat([{role:"sys",content: state.selected?`Assistant ready. Context: ${state.selected}.`:"Assistant ready. Select a CVE for context."}]);
+    await this.loadAgents();
+    if(!state.chat.length){
+      const a=(state.agents||[]).find(x=>x.key===state.agent);
+      this.renderChat([{role:"sys",content:`${a?a.name:'Assistant'} ready.${state.selected?` Context: ${state.selected}.`:' Select a CVE for context.'}`}]);
+    }
     document.getElementById("ai-input").focus();
   },
   closeAssistant(){ document.getElementById("ai-drawer").classList.remove("show"); document.getElementById("ai-scrim").classList.remove("show"); },
+  async loadAgents(){
+    if(!state.agents){
+      try{ const r=await api.get("/api/assistant/agents"); state.agents=r.agents||[]; }
+      catch(e){ state.agents=[{key:"general",name:"Detection assistant",blurb:""}]; }
+    }
+    this.renderAgents();
+  },
+  renderAgents(){
+    const el=document.getElementById("ai-agents"); if(!el) return;
+    el.innerHTML=(state.agents||[]).map(a=>`<button class="agent-chip${a.key===state.agent?' active':''}" title="${esc(a.blurb||'')}" onclick="UI.pickAgent('${esc(a.key)}')">${esc(a.name)}</button>`).join("");
+  },
+  pickAgent(key){
+    if(key===state.agent) return;
+    state.agent=key; this.renderAgents();
+    const a=(state.agents||[]).find(x=>x.key===key);
+    state.chat.push({role:"sys",content:`Switched to ${a?a.name:key}${a&&a.blurb?` — ${a.blurb}`:''}`});
+    this.renderChat();
+  },
   renderChat(extra){
     const body=document.getElementById("ai-body");
     const msgs=[...(extra||[]), ...state.chat];
@@ -817,8 +841,8 @@ const UI = {
     state.chat.push({role:"assistant",content:"…"}); this.renderChat();
     const btn=document.getElementById("ai-send"); btn.disabled=true;
     try {
-      const hist=state.chat.filter(m=>m.content!=="…");
-      const r=await api.post("/api/assistant",{cve_id:state.selected||"",run_id:(state.pack&&state.pack.run_id)||"",messages:hist});
+      const hist=state.chat.filter(m=>m.content!=="…"&&m.role!=="sys");
+      const r=await api.post("/api/assistant",{cve_id:state.selected||"",run_id:(state.pack&&state.pack.run_id)||"",agent:state.agent,messages:hist});
       state.chat[state.chat.length-1]={role:"assistant",content:r.reply};
     } catch(e){ state.chat[state.chat.length-1]={role:"assistant",content:"⚠ "+e.message}; }
     finally { btn.disabled=false; this.renderChat(); }

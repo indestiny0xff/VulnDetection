@@ -63,6 +63,7 @@ class ChatMsg(BaseModel):
 class AssistantIn(BaseModel):
     cve_id: str = ""
     run_id: str = ""
+    agent: str = "general"
     messages: list[ChatMsg]
 
 
