@@ -93,13 +93,39 @@ jobs:
         timeout-minutes: 8
         run: npm install
       - name: Build the installer
-        # Short timeout so a stalled runner fails the step (logs survive) rather
-        # than being killed with the job marked "cancelled" (logs discarded).
-        timeout-minutes: 12
+        # The macOS runner wedges near 15 min and the job is then cancelled with
+        # its logs discarded, so a plain `timeout-minutes` loses everything.
+        # Instead run the build in the background under our own 10-min deadline:
+        # at the deadline we snapshot the process tree (to see which native tool
+        # is stuck) into the log, then SIGKILL it so the step fails normally and
+        # the if:always() log upload still runs.
+        timeout-minutes: 25
         shell: bash
         run: |
-          set -o pipefail
-          npm run dist 2>&1 | tee build-debug.log
+          set +e
+          : > build-debug.log
+          npm run dist >> build-debug.log 2>&1 &
+          BUILD=$!
+          (
+            sleep 600
+            {
+              echo ""
+              echo ">>> 600s deadline reached; process snapshot before kill:"
+              ps axo pid,ppid,etime,command 2>/dev/null | grep -Ei 'electron|app-builder|hdiutil|codesign|xcrun|security|dmg|node' | grep -v grep
+            } >> build-debug.log 2>&1
+            pkill -9 -f electron-builder 2>/dev/null
+            pkill -9 -f app-builder 2>/dev/null
+            pkill -9 -f hdiutil 2>/dev/null
+            pkill -9 node 2>/dev/null
+          ) &
+          KILLER=$!
+          tail -f build-debug.log &
+          TAIL=$!
+          wait $BUILD
+          BUILD_RC=$?
+          kill "$KILLER" "$TAIL" 2>/dev/null
+          echo "DIST_EXIT=$BUILD_RC"
+          exit $BUILD_RC
         env:
           # Installers are not signed with a developer certificate.
           CSC_IDENTITY_AUTO_DISCOVERY: "false"
